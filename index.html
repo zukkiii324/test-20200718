@@ -106,7 +106,7 @@ small{color:var(--sub);font-size:13px}
 <div id="start">
   <div class="box">
     <h1>リアクションプレーヤー</h1>
-    <p>左で動画を流し、右でインカメラの録画と表情・手の解析を表示します。☝️を左右にふると次の動画へ。笑顔が多かった動画ほど、次に選ばれやすくなります。</p>
+    <p>左で動画を流し、右でインカメラの録画と表情・手の解析を表示します。☝️指を立てるか、しばらく画面を見ていないと次の動画へ。笑顔が多かった動画ほど、次に選ばれやすくなります。</p>
     <div class="row">
       <button id="startBtn" class="pri">はじめる</button>
       <button id="openSettings1">動画を登録・設定</button>
@@ -155,7 +155,11 @@ small{color:var(--sub);font-size:13px}
     <h3>調整</h3>
     <label><span>この長さを超える動画は流さない：<b id="maxMinVal"></b>分</span> <input type="range" id="maxMin" min="5" max="60" step="5"></label>
     <label>新しい動画を試す割合 <input type="range" id="explore" min="0" max="0.6" step="0.05"></label>
+    <label>次へ進む合図 <select id="gesture" style="min-height:44px;font-size:16px;background:#111317;border:1px solid var(--line);border-radius:10px;padding:0 10px"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
+    <label><span>指を立ててから次へ進むまで：<b id="holdSecVal"></b>秒</span> <input type="range" id="holdSec" min="0.2" max="1.5" step="0.1"></label>
     <label>☝️ふりふりの感度（右ほど小さな動きで反応） <input type="range" id="sens" min="0.15" max="0.6" step="0.05"></label>
+    <label><span>画面を見ていない時間がこれを超えたら次へ：<b id="awaySecVal"></b></span> <input type="range" id="awaySec" min="0" max="30" step="1"></label>
+    <p class="note">「見ていない」は顔が映っていない、または顔が横を向いている状態です。0にすると自動では次へ進みません。どちらで次へ進んだときも、その動画は「あまり好きではない」として学習します。</p>
     <label>声も録音する（次回の開始から） <input type="checkbox" id="mic"></label>
     <p class="note">声を録音すると、iPadによってはYouTubeの音量が下がります。気になるときはオフにしてください。</p>
     <h3>記録</h3>
@@ -205,7 +209,7 @@ const KEY = 'reactionPlayer.v1';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
-S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, side: true, overlay: true, maxMin: 15, full: true }, S.settings);
+S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, side: true, overlay: true, maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 8 }, S.settings);
 // 最初から入れておくチャンネル（アップロード動画の新しい順に最大200本を自動で読み込む）
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
@@ -319,7 +323,7 @@ function advance(bySkip) {
   if (curId) finishVideo(curId, bySkip);
   const next = chooseNext(curId);
   if (!next) { stopSession(); return; }
-  curId = next.id; curSmiles = [];
+  curId = next.id; curSmiles = []; videoStartAt = performance.now() / 1000; holdStart = null; awayStart = null;
   recent = [...recent, curId].slice(-10);
   st(curId).plays++; save();
   player.loadVideoById(curId);
@@ -404,7 +408,7 @@ function loop() {
 
 // ☝️ふりふり検知：人差し指だけ立てた手の指先の左右の往復を数える
 const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-let wag = [], lastSeen = 0, lastFire = 0;
+let wag = [], lastSeen = 0, lastFire = 0, holdStart = null, awayStart = null;
 function pointingTip(L) {
   const w = L[0], size = D(w, L[5]);
   if (size < 0.02) return null;
@@ -420,8 +424,17 @@ function onHands(r, t) {
   if (p) { wag.push({ t, ...p }); lastSeen = t; }
   wag = wag.filter(s => t - s.t < 1.5);
   if (t - lastSeen > 0.4) wag = [];
-  $('handState').textContent = p ? `☝️ 人差し指を検知（${wag.length}）` : lastHands.length ? '✋ 手あり' : '—';
-  if (wag.length < 6 || t - lastFire < 3 || player?.getPlayerState?.() !== 1) return;
+  const g = S.settings.gesture, playing = player?.getPlayerState?.() === 1;
+  const ready = playing && t - lastFire > 3 && t - videoStartAt > 2;
+  if (g === 'hold') {
+    if (!p) holdStart = null; else if (holdStart == null) holdStart = t;
+    const held = holdStart == null ? 0 : t - holdStart;
+    $('handState').textContent = p ? `☝️ 指を検知 ${Math.min(held, S.settings.holdSec).toFixed(1)} / ${S.settings.holdSec}秒` : lastHands.length ? '✋ 手あり' : '—';
+    if (ready && p && held >= S.settings.holdSec) fire('☝️ つぎへ', 'finger');
+    return;
+  }
+  $('handState').textContent = g === 'off' ? '（合図はオフ）' : p ? `☝️ 人差し指を検知（${wag.length}）` : lastHands.length ? '✋ 手あり' : '—';
+  if (g === 'off' || wag.length < 6 || !ready) return;
   const sizes = wag.map(s => s.size).sort((a, b) => a - b);
   const thr = (0.75 - S.settings.sens) * sizes[sizes.length >> 1];
   let dir = 0, ext = wag[0].x, rev = 0;
@@ -430,11 +443,17 @@ function onHands(r, t) {
     else if ((s.x - ext) * dir > 0) ext = s.x;
     else if (Math.abs(s.x - ext) > thr) { rev++; dir = -dir; ext = s.x; }
   }
-  if (rev >= 2) {
-    lastFire = t; wag = [];
-    $('flash').classList.add('on'); setTimeout(() => $('flash').classList.remove('on'), 900);
-    advance(true);
-  }
+  if (rev >= 2) { wag = []; fire('☝️ つぎへ', 'wag'); }
+}
+
+// 次へ進める（☝️でも、見ていないときでも共通）
+let videoStartAt = 0;
+function fire(label, kind) {
+  lastFire = performance.now() / 1000; holdStart = null; awayStart = null;
+  $('flash').textContent = label;
+  $('flash').classList.add('on'); setTimeout(() => $('flash').classList.remove('on'), 900);
+  log('next', { by: kind });
+  advance(true);
 }
 
 // 表情：笑顔はブレンドシェイプ、見ているかは鼻と両頬の位置で顔の向きを推定
@@ -452,7 +471,11 @@ function onFace(r) {
   smileNow = smile;
   $('smileBar').style.width = (smile * 100) + '%'; $('smileVal').textContent = Math.round(smile * 100);
   $('attBar').style.width = (att * 100) + '%'; $('attVal').textContent = L ? Math.round(att * 100) : '—';
-  if (!curId || player.getPlayerState?.() !== 1) return;
+  if (!curId || player.getPlayerState?.() !== 1) { awayStart = null; return; }
+  const tt = performance.now() / 1000, away = !L || att < 0.35;
+  if (!away) awayStart = null; else if (awayStart == null) awayStart = tt;
+  const lim = S.settings.awaySec;
+  if (lim > 0 && awayStart != null && tt - awayStart >= lim && tt - videoStartAt >= lim && tt - lastFire > 3) { fire('👀 ほかのにしよう', 'away'); return; }
   const s = st(curId);
   s.smileSum += smile; s.attSum += att; s.samples++;
   if (now() - lastSample >= 0.5) {
@@ -584,8 +607,8 @@ function applySettings() {
   drawSpark();
 }
 function openPanel() {
-  for (const k of ['explore', 'sens', 'maxMin']) $(k).value = S.settings[k];
-  $('maxMinVal').textContent = S.settings.maxMin;
+  for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).value = S.settings[k];
+  $('gesture').value = S.settings.gesture; showVals();
   for (const k of ['mic', 'overlay', 'full']) $(k).checked = S.settings[k];
   $('side_').checked = S.settings.side;
   $('stopBtn').style.display = sessionOn ? '' : 'none';
@@ -612,7 +635,9 @@ $('list').onclick = e => {
   const id = e.target.dataset?.del; if (!id) return;
   const it = S.items.find(v => v.id === id); if (it) it.removed = true; save(); renderList(); // 消した動画は読み込み直しても戻さない
 };
-for (const k of ['explore', 'sens', 'maxMin']) $(k).oninput = () => { S.settings[k] = +$(k).value; $('maxMinVal').textContent = S.settings.maxMin; save(); };
+const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('holdSecVal').textContent = S.settings.holdSec; $('awaySecVal').textContent = S.settings.awaySec ? S.settings.awaySec + '秒' : 'オフ'; };
+for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
+$('gesture').onchange = () => { S.settings.gesture = $('gesture').value; save(); };
 $('srcList').onclick = e => {
   const n = e.target.dataset?.delsrc; if (!n) return;
   S.sources = S.sources.filter(s => s.name !== n); S.items = S.items.filter(v => v.src !== n); save(); renderList();
