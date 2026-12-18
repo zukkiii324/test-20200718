@@ -217,6 +217,7 @@ S.sources ||= [
   { name: 'ララソング', channelId: 'UCVFOiy87nSrNgchbeDrtkFQ' },
 ];
 // ウタぷしゅはシナぷしゅchの中の番組なので、ウタぷしゅ公式の回だけを個別に登録
+if (!S.noShorts) { for (const s of (S.sources || [])) delete s.loadedAt; S.noShorts = true; }
 if (!S.seeded) {
   for (const id of ['IM86BIB2Oj8', 'm2p38NBKX0k', 'tcxoBtrIxl4', 'EDPpWJSiIqA', '5Z-dAOz1Ui4', '7grMtyOtZjE', 'R7AgzvAAFtQ', '_GpPm_rUKOw', 'AHcBjZTk-Us'])
     if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
@@ -280,11 +281,21 @@ async function loadSources(force) {
   for (const src of S.sources) {
     if (!force && src.loadedAt && Date.now() - src.loadedAt < 24 * 3600e3) continue;
     $('status').textContent = `${src.name} の動画を読み込んでいます…`;
-    player.cuePlaylist({ list: 'UU' + src.channelId.slice(2), listType: 'playlist' });
-    let ids = [];
-    for (let i = 0; i < 30 && !ids.length; i++) { await new Promise(r => setTimeout(r, 300)); ids = player.getPlaylist?.() || []; }
+    // UULF = そのチャンネルの通常動画だけの一覧（ショートとライブ配信は含まれない）
+    const fetchList = async list => {
+      player.cuePlaylist({ list, listType: 'playlist' });
+      let ids = [];
+      for (let i = 0; i < 30 && !ids.length; i++) { await new Promise(r => setTimeout(r, 300)); ids = player.getPlaylist?.() || []; }
+      return ids;
+    };
+    const ids = await fetchList('UULF' + src.channelId.slice(2));
     src.count = ids.length; src.ok = ids.length > 0;
-    if (ids.length) src.loadedAt = Date.now();
+    if (ids.length) {
+      src.loadedAt = Date.now();
+      const keep = new Set(ids);
+      // 一覧に無い動画（以前読み込んだショートなど）は候補から外す
+      for (const v of S.items) if (v.src === src.name && !keep.has(v.id)) v.out = true;
+    }
     for (const id of ids) if (!S.items.some(v => v.id === id)) S.items.push({ id, src: src.name });
     save();
   }
@@ -304,9 +315,9 @@ window.onYouTubeIframeAPIReady = () => {
           const d = player.getVideoData?.();
           const item = S.items.find(v => v.id === curId);
           if (item && d?.title && item.title !== d.title) { item.title = d.title; save(); renderNow(); }
-          // 長すぎるまとめ動画やショートは候補から外して次へ（減点はしない）
+          // 長すぎるまとめ動画や1分未満の動画は候補から外して次へ（減点はしない）
           const dur = player.getDuration?.() || 0;
-          if (item && sessionOn && dur && (dur > S.settings.maxMin * 60 || dur < 40)) {
+          if (item && sessionOn && dur && (dur > S.settings.maxMin * 60 || dur < 60)) {
             item.out = true; save(); log('excluded', { dur: Math.round(dur) });
             curId = null; advance(false); return;
           }
