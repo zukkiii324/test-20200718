@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>リアクションプレーヤー</title>
 <style>
 :root{--bg:#121318;--panel:#1c1e24;--card:#24272e;--ink:#f6f2ea;--sub:#a7a299;--acc:#ffb547;--good:#5fd08a;--bad:#ff6b5e;--line:#33363d}
@@ -84,7 +86,7 @@ small{color:var(--sub);font-size:13px}
 
 <style>
 #hint{position:fixed;left:31%;bottom:40%;transform:translateX(-50%);z-index:12;background:rgba(0,0,0,.8);padding:12px 20px;border-radius:14px;display:none;pointer-events:none}
-#gear{position:fixed;left:max(22px,env(safe-area-inset-left));top:max(22px,env(safe-area-inset-top));z-index:14;width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.5);display:none;place-items:center;font-size:20px;padding:0;touch-action:none}
+#gear{position:fixed;left:max(22px,env(safe-area-inset-left));bottom:max(22px,env(safe-area-inset-bottom));z-index:14;width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.5);display:none;place-items:center;font-size:20px;padding:0;touch-action:none}
 #gear .ring{position:absolute;inset:0;border-radius:50%;border:3px solid var(--acc);clip-path:inset(0 100% 0 0)}
 #gear.hold .ring{clip-path:inset(0 0 0 0);transition:clip-path 1.2s linear}
 </style>
@@ -145,6 +147,8 @@ small{color:var(--sub);font-size:13px}
     <h3 id="listTitle">登録済み</h3>
     <div class="lst" id="list"></div>
     <h3>表示</h3>
+    <label>はじめるときに全画面にする <input type="checkbox" id="full"></label>
+    <div class="acts"><button id="fullNow">今すぐ全画面にする</button></div>
     <label>右側にカメラと解析を表示 <input type="checkbox" id="side_"></label>
     <label>カメラに点や線を重ねる <input type="checkbox" id="overlay"></label>
     <p class="note">子どもが自分の顔ばかり見てしまうときは、右側を隠すと動画が全画面になります（録画と検知は続きます）。</p>
@@ -201,7 +205,7 @@ const KEY = 'reactionPlayer.v1';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
-S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, side: true, overlay: true, maxMin: 15 }, S.settings);
+S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, side: true, overlay: true, maxMin: 15, full: true }, S.settings);
 // 最初から入れておくチャンネル（アップロード動画の新しい順に最大200本を自動で読み込む）
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
@@ -582,7 +586,7 @@ function applySettings() {
 function openPanel() {
   for (const k of ['explore', 'sens', 'maxMin']) $(k).value = S.settings[k];
   $('maxMinVal').textContent = S.settings.maxMin;
-  for (const k of ['mic', 'overlay']) $(k).checked = S.settings[k];
+  for (const k of ['mic', 'overlay', 'full']) $(k).checked = S.settings[k];
   $('side_').checked = S.settings.side;
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
@@ -619,13 +623,20 @@ $('reloadSrc').onclick = async () => {
   S.items.forEach(v => { if (v.out) delete v.out; });
   await loadSources(true); renderList();
 };
-for (const k of ['mic', 'overlay']) $(k).onchange = () => { S.settings[k] = $(k).checked; save(); };
+for (const k of ['mic', 'overlay', 'full']) $(k).onchange = () => { S.settings[k] = $(k).checked; save(); };
 $('side_').onchange = () => { S.settings.side = $('side_').checked; save(); applySettings(); };
 $('resetBtn').onclick = () => { if (confirm('反応データ（スコア）を全部消しますか？登録した動画は残ります。')) { S.stats = {}; save(); renderList(); } };
 $('stopBtn').onclick = stopSession;
 $('closePanel').onclick = () => { $('panel').classList.remove('on'); renderNow(); };
 $('openSettings1').onclick = openPanel;
-$('startBtn').onclick = startSession;
+// 全画面：ボタンを押した瞬間に呼ぶ必要がある（iPadのSafariはタップ直後のみ許可）
+function goFull() {
+  const el = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); r?.catch?.(() => {}); } catch (e) {}
+}
+$('startBtn').onclick = () => { if (S.settings.full) goFull(); startSession(); };
+$('fullNow').onclick = () => { $('panel').classList.remove('on'); goFull(); };
 $('againBtn').onclick = () => { $('saved').classList.remove('on'); $('start').style.display = 'grid'; $('startBtn').disabled = false; $('status').textContent = ''; };
 $('shareBtn').onclick = async () => {
   try {
