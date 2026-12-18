@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>リアクションプレーヤー</title>
+<style>
+:root{--bg:#121318;--panel:#1c1e24;--card:#24272e;--ink:#f6f2ea;--sub:#a7a299;--acc:#ffb547;--good:#5fd08a;--bad:#ff6b5e;--line:#33363d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:0;background:#30333a;cursor:pointer}
+button.pri{background:var(--acc);color:#1a1200;font-weight:700}
+button.warn{background:#4a2323;color:#ffd3cf}
+small{color:var(--sub);font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ===== メイン画面：左に動画、右にカメラと解析 ===== -->
+<style>
+#app{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);gap:14px;
+  padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#app.solo{grid-template-columns:minmax(0,1fr)}
+#app.solo #side{display:none}
+#left{display:flex;flex-direction:column;gap:10px}
+#pwrap{position:relative;width:100%;aspect-ratio:16/9;max-height:calc(100% - 150px);margin:0 auto;border-radius:16px;overflow:hidden;background:#000}
+#app.solo #pwrap{max-height:100%;height:100%;aspect-ratio:auto}
+#player,#pwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#now{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+#now b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+#prog i{display:block;height:100%;width:0;background:var(--acc)}
+#nextList{list-style:none;margin:4px 0 0;padding:0;display:flex;gap:8px}
+#nextList li{flex:1;background:var(--card);border-radius:10px;padding:6px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nextList li span{color:var(--acc);font-weight:700;margin-right:6px}
+#app.solo #now,#app.solo #prog,#app.solo #nextBox{display:none}
+</style>
+<main id="app">
+  <section id="left">
+    <div id="pwrap"><div id="player"></div></div>
+    <div id="now">
+      <div><small>再生中</small><b id="nowTitle">—</b></div>
+      <small id="nowStats"></small>
+    </div>
+    <div id="prog"><i id="progBar"></i></div>
+    <div id="nextBox"><small>次の候補（反応が良い順・ときどき新しい動画も試します）</small><ol id="nextList"></ol></div>
+  </section>
+
+<style>
+#side{display:flex;flex-direction:column;gap:12px;background:var(--panel);border-radius:16px;padding:12px}
+#camWrap{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
+#cam,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#recTag{position:absolute;left:10px;top:8px;background:rgba(0,0,0,.55);color:var(--bad);font-weight:700;font-size:13px;padding:2px 10px;border-radius:8px}
+#flash{position:absolute;inset:0;display:grid;place-items:center;font-size:44px;font-weight:800;background:rgba(255,181,71,.35);opacity:0;transition:opacity .25s;pointer-events:none}
+#flash.on{opacity:1}
+.meters{display:grid;gap:8px}
+.m{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}
+.m .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.m .bar i{display:block;height:100%;width:0;transition:width .15s}
+#smileBar{background:var(--good)}#attBar{background:#6db3ff}
+.m b{text-align:end;font-variant-numeric:tabular-nums}
+#handRow b{grid-column:2/4;text-align:start;font-weight:600}
+#sparkBox{flex:1;display:flex;flex-direction:column;min-height:80px}
+#spark{flex:1;width:100%;min-height:60px}
+</style>
+  <aside id="side">
+    <div id="camWrap">
+      <video id="cam" playsinline muted autoplay></video>
+      <canvas id="ov"></canvas>
+      <span id="recTag">● REC 0:00</span>
+      <div id="flash">☝️ つぎへ</div>
+    </div>
+    <div class="meters">
+      <div class="m"><span>笑顔</span><div class="bar"><i id="smileBar"></i></div><b id="smileVal">0</b></div>
+      <div class="m"><span>見ている</span><div class="bar"><i id="attBar"></i></div><b id="attVal">0</b></div>
+      <div class="m" id="handRow"><span>手</span><b id="handState">—</b></div>
+    </div>
+    <div id="sparkBox"><small>この動画での笑顔の推移</small><canvas id="spark"></canvas></div>
+  </aside>
+</main>
+
+<style>
+#hint{position:fixed;left:31%;bottom:40%;transform:translateX(-50%);z-index:12;background:rgba(0,0,0,.8);padding:12px 20px;border-radius:14px;display:none;pointer-events:none}
+#gear{position:fixed;left:max(22px,env(safe-area-inset-left));top:max(22px,env(safe-area-inset-top));z-index:14;width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.5);display:none;place-items:center;font-size:20px;padding:0;touch-action:none}
+#gear .ring{position:absolute;inset:0;border-radius:50%;border:3px solid var(--acc);clip-path:inset(0 100% 0 0)}
+#gear.hold .ring{clip-path:inset(0 0 0 0);transition:clip-path 1.2s linear}
+</style>
+<div id="hint">動画を1回タップして再生してください（最初の1回だけ）</div>
+<button id="gear" aria-label="設定（長押し）">⚙︎<span class="ring"></span></button>
+
+<!-- ===== スタート画面 ===== -->
+<style>
+#start{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:var(--bg);padding:24px}
+#start .box{max-width:600px;text-align:center}
+#start h1{font-size:40px;line-height:1.1;margin:0 0 12px}
+#start p{color:var(--sub);margin:0 0 24px}
+#start .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+#startBtn{font-size:22px;min-height:64px;padding:0 40px}
+#status{margin-top:18px;color:var(--sub);font-size:14px;min-height:1.5em}
+</style>
+<div id="start">
+  <div class="box">
+    <h1>リアクションプレーヤー</h1>
+    <p>左で動画を流し、右でインカメラの録画と表情・手の解析を表示します。☝️を左右にふると次の動画へ。笑顔が多かった動画ほど、次に選ばれやすくなります。</p>
+    <div class="row">
+      <button id="startBtn" class="pri">はじめる</button>
+      <button id="openSettings1">動画を登録・設定</button>
+    </div>
+    <div id="status"></div>
+  </div>
+</div>
+
+<!-- ===== 設定パネル（歯車を長押し） ===== -->
+<style>
+#panel{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.6);display:none;justify-content:flex-end}
+#panel.on{display:flex}
+#panel .sheet{width:min(560px,100%);height:100%;background:var(--panel);overflow-y:auto;padding:max(20px,env(safe-area-inset-top)) 20px 40px;-webkit-user-select:text;user-select:text}
+#panel h2{font-size:24px;margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}
+#panel h3{font-size:15px;color:var(--sub);margin:24px 0 8px;font-weight:600}
+#panel textarea{width:100%;min-height:96px;background:#111317;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px}
+#panel .lst{display:grid;gap:6px}
+#panel .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--card);border-radius:10px;padding:8px 8px 8px 12px}
+#panel .it b{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#panel .it .sc{display:inline-block;height:6px;border-radius:3px;background:var(--acc);vertical-align:middle;margin-right:6px}
+#panel .it button{min-height:40px;padding:0 12px;background:#33363d}
+#panel label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
+#panel input[type=range]{width:50%}
+#panel input[type=checkbox]{width:24px;height:24px}
+#panel .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#panel .note{color:var(--sub);font-size:13px}
+</style>
+<div id="panel">
+  <div class="sheet">
+    <h2>設定 <button id="closePanel">閉じる</button></h2>
+    <h3>チャンネル（反応が良い順）</h3>
+    <div class="lst" id="srcList"></div>
+    <div class="acts"><button id="reloadSrc">チャンネルの動画を読み込み直す</button></div>
+    <p class="note">チャンネルを足すときは、チャンネルID（UCで始まる24文字）か youtube.com/channel/UC… のURLを下の欄に入れて追加してください。</p>
+    <h3>動画を追加（YouTubeのURLを1行に1つ）</h3>
+    <textarea id="urls" placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/..."></textarea>
+    <div class="acts"><button id="addBtn" class="pri">追加</button></div>
+    <h3 id="listTitle">登録済み</h3>
+    <div class="lst" id="list"></div>
+    <h3>表示</h3>
+    <label>右側にカメラと解析を表示 <input type="checkbox" id="side_"></label>
+    <label>カメラに点や線を重ねる <input type="checkbox" id="overlay"></label>
+    <p class="note">子どもが自分の顔ばかり見てしまうときは、右側を隠すと動画が全画面になります（録画と検知は続きます）。</p>
+    <h3>調整</h3>
+    <label><span>この長さを超える動画は流さない：<b id="maxMinVal"></b>分</span> <input type="range" id="maxMin" min="5" max="60" step="5"></label>
+    <label>新しい動画を試す割合 <input type="range" id="explore" min="0" max="0.6" step="0.05"></label>
+    <label>☝️ふりふりの感度（右ほど小さな動きで反応） <input type="range" id="sens" min="0.15" max="0.6" step="0.05"></label>
+    <label>声も録音する（次回の開始から） <input type="checkbox" id="mic"></label>
+    <p class="note">声を録音すると、iPadによってはYouTubeの音量が下がります。気になるときはオフにしてください。</p>
+    <h3>記録</h3>
+    <div class="acts">
+      <button id="stopBtn" class="pri">記録を終了して保存</button>
+      <button id="resetBtn" class="warn">反応データをリセット</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 保存画面 ===== -->
+<style>
+#saved{position:fixed;inset:0;z-index:40;background:var(--bg);display:none;place-items:center;padding:24px}
+#saved.on{display:grid}
+#saved .box{max-width:600px;text-align:center}
+#saved h2{font-size:32px;margin:0 0 8px}
+#saved p{color:var(--sub)}
+#saved .row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:16px}
+#saved a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;background:#30333a;color:var(--ink);text-decoration:none}
+</style>
+<div id="saved">
+  <div class="box">
+    <h2>録画を保存しました</h2>
+    <p id="savedInfo"></p>
+    <div class="row">
+      <button id="shareBtn" class="pri">写真やファイルに保存</button>
+      <a id="dlVideo" download>動画をダウンロード</a>
+      <a id="dlLog" download>記録データ（JSON）</a>
+    </div>
+    <div class="row"><button id="againBtn">もう一度はじめる</button></div>
+  </div>
+</div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+{
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ---------- 保存データ ----------
+const KEY = 'reactionPlayer.v1';
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
+S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, side: true, overlay: true, maxMin: 15 }, S.settings);
+// 最初から入れておくチャンネル（アップロード動画の新しい順に最大200本を自動で読み込む）
+S.sources ||= [
+  { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
+  { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
+  { name: 'ララソング', channelId: 'UCVFOiy87nSrNgchbeDrtkFQ' },
+];
+// ウタぷしゅはシナぷしゅchの中の番組なので、ウタぷしゅ公式の回だけを個別に登録
+if (!S.seeded) {
+  for (const id of ['IM86BIB2Oj8', 'm2p38NBKX0k', 'tcxoBtrIxl4', 'EDPpWJSiIqA', '5Z-dAOz1Ui4', '7grMtyOtZjE', 'R7AgzvAAFtQ', '_GpPm_rUKOw', 'AHcBjZTk-Us'])
+    if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
+  S.seeded = true;
+}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const st = id => (S.stats[id] ||= { plays: 0, watched: 0, smileSum: 0, attSum: 0, samples: 0, earlySkips: 0, completions: 0 });
+const titleOf = id => S.items.find(v => v.id === id)?.title || id;
+
+function parseId(text) {
+  const t = text.trim();
+  if (/^[\w-]{11}$/.test(t)) return t;
+  try {
+    const u = new URL(t);
+    if (u.hostname.includes('youtu.be')) return u.pathname.slice(1, 12);
+    if (u.searchParams.get('v')) return u.searchParams.get('v').slice(0, 11);
+    const p = u.pathname.split('/').filter(Boolean);
+    const i = p.findIndex(x => ['shorts', 'embed', 'live'].includes(x));
+    if (i >= 0 && p[i + 1]) return p[i + 1].slice(0, 11);
+  } catch (e) {}
+  return null;
+}
+
+// 反応スコア：笑顔55%・画面を見ている25%・最後まで見た20%、すぐ☝️されたら減点。未再生は0.5
+// 未再生の動画は、同じチャンネルの再生済み動画の平均スコアを仮の値にする（チャンネルの好みも学習）
+const played = id => { const s = S.stats[id]; return s && s.plays && s.samples >= 20; };
+function ownScore(id) {
+  const s = S.stats[id], n = s.plays;
+  return 0.55 * (s.smileSum / s.samples) + 0.25 * (s.attSum / s.samples)
+       + 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
+}
+function srcScore(src) {
+  const xs = S.items.filter(v => v.src === src && !v.out && played(v.id)).map(v => ownScore(v.id));
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;
+}
+const score = id => played(id) ? ownScore(id) : srcScore(S.items.find(v => v.id === id)?.src);
+const usable = () => S.items.filter(v => !v.out && !v.removed);
+const ranked = exclude => usable().filter(v => v.id !== exclude).sort((a, b) => score(b.id) - score(a.id));
+
+let recent = [];
+function chooseNext(cur) {
+  const all = usable();
+  if (!all.length) return null;
+  const avoid = new Set([cur, ...recent.slice(-Math.min(5, all.length - 1))]);
+  let pool = all.filter(v => !avoid.has(v.id));
+  if (!pool.length) pool = all;
+  if (Math.random() < S.settings.explore) {
+    // 試すときはチャンネルを均等に選んでから動画を選ぶ（本数の多いチャンネルに偏らないように）
+    const srcs = [...new Set(pool.map(v => v.src))];
+    const src = srcs[Math.floor(Math.random() * srcs.length)];
+    const inSrc = pool.filter(v => v.src === src);
+    return inSrc[Math.floor(Math.random() * inSrc.length)];
+  }
+  const cache = {};
+  const sc = v => played(v.id) ? ownScore(v.id) : (cache[v.src] ??= srcScore(v.src));
+  return pool.map(v => [v, sc(v) + Math.random() * 0.05]).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+// チャンネルのアップロード動画一覧を、埋め込みプレーヤーの再生リスト機能で取得する（APIキー不要）
+async function loadSources(force) {
+  for (const src of S.sources) {
+    if (!force && src.loadedAt && Date.now() - src.loadedAt < 24 * 3600e3) continue;
+    $('status').textContent = `${src.name} の動画を読み込んでいます…`;
+    player.cuePlaylist({ list: 'UU' + src.channelId.slice(2), listType: 'playlist' });
+    let ids = [];
+    for (let i = 0; i < 30 && !ids.length; i++) { await new Promise(r => setTimeout(r, 300)); ids = player.getPlaylist?.() || []; }
+    src.count = ids.length; src.ok = ids.length > 0;
+    if (ids.length) src.loadedAt = Date.now();
+    for (const id of ids) if (!S.items.some(v => v.id === id)) S.items.push({ id, src: src.name });
+    save();
+  }
+}
+
+// ---------- YouTube ----------
+let player, playerReady = false, curId = null, stallTimer = null, sessionOn = false;
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('player', {
+    width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 },
+    events: {
+      onReady: () => { playerReady = true; },
+      onStateChange: e => {
+        if (e.data === 1) {
+          $('hint').style.display = 'none'; clearTimeout(stallTimer);
+          const d = player.getVideoData?.();
+          const item = S.items.find(v => v.id === curId);
+          if (item && d?.title && item.title !== d.title) { item.title = d.title; save(); renderNow(); }
+          // 長すぎるまとめ動画やショートは候補から外して次へ（減点はしない）
+          const dur = player.getDuration?.() || 0;
+          if (item && sessionOn && dur && (dur > S.settings.maxMin * 60 || dur < 40)) {
+            item.out = true; save(); log('excluded', { dur: Math.round(dur) });
+            curId = null; advance(false); return;
+          }
+        }
+        if (e.data === 0 && sessionOn) advance(false);
+      },
+      onError: e => { log('error', { code: e.data }); if (sessionOn) setTimeout(() => advance(false), 1500); }
+    }
+  });
+};
+
+let curSmiles = [];
+function advance(bySkip) {
+  if (curId) finishVideo(curId, bySkip);
+  const next = chooseNext(curId);
+  if (!next) { stopSession(); return; }
+  curId = next.id; curSmiles = [];
+  recent = [...recent, curId].slice(-10);
+  st(curId).plays++; save();
+  player.loadVideoById(curId);
+  log('start');
+  renderNow(); drawSpark();
+  clearTimeout(stallTimer);
+  stallTimer = setTimeout(() => {
+    const s = player.getPlayerState?.();
+    if (s !== 1 && s !== 3) $('hint').style.display = 'block';
+  }, 4000);
+}
+
+function finishVideo(id, bySkip) {
+  const t = player.getCurrentTime?.() || 0, d = player.getDuration?.() || 0;
+  const frac = d ? t / d : 0, s = st(id);
+  s.watched += t;
+  if (bySkip && frac < 0.3) s.earlySkips++;
+  if (!bySkip || frac > 0.9) s.completions++;
+  log(bySkip ? 'skip' : 'end', { frac: +frac.toFixed(2) });
+  save();
+}
+
+function renderNow() {
+  if (!curId) return;
+  $('nowTitle').textContent = titleOf(curId);
+  $('nowStats').textContent = `スコア ${score(curId).toFixed(2)}・${st(curId).plays}回目`;
+  const cur = S.items.find(v => v.id === curId);
+  $('nowStats').textContent = `${cur?.src || ''}・スコア ${score(curId).toFixed(2)}・${st(curId).plays}回目`;
+  $('nextList').innerHTML = ranked(curId).slice(0, 3)
+    .map(v => `<li><span>${score(v.id).toFixed(2)}</span>${esc(v.title || v.src || v.id)}</li>`).join('');
+}
+
+// ---------- カメラと録画 ----------
+const cam = $('cam');
+let stream, rec, chunks = [], mime = '', t0 = 0, timeline = [], wakeLock = null, clockTimer = null;
+const now = () => (performance.now() - t0) / 1000;
+function log(kind, extra = {}) {
+  if (!sessionOn) return;
+  timeline.push({ t: +now().toFixed(2), kind, id: curId, vt: +(player?.getCurrentTime?.() || 0).toFixed(1), ...extra });
+}
+
+async function openCamera() {
+  const video = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
+  try { return await navigator.mediaDevices.getUserMedia({ video, audio: S.settings.mic }); }
+  catch (e) { if (S.settings.mic) return await navigator.mediaDevices.getUserMedia({ video, audio: false }); throw e; }
+}
+
+function startRecording() {
+  mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+    .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4e6 } : undefined);
+  chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.start(1000);
+}
+
+// ---------- 画像解析（MediaPipe） ----------
+let hand = null, face = null, tick = 0, lastRun = 0, lastHands = [], lastFace = null, pointIdx = -1, smileNow = 0;
+async function initVision() {
+  const mp = await import(CDN + '/vision_bundle.mjs');
+  const files = await mp.FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const make = async delegate => {
+    hand = await mp.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: HAND_MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 });
+    face = await mp.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: FACE_MODEL, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
+  };
+  try { await make('GPU'); } catch (e) { await make('CPU'); }
+}
+
+function loop() {
+  if (!sessionOn) return;
+  const t = performance.now();
+  if (cam.readyState >= 2 && t - lastRun > 33) {
+    lastRun = t; tick++;
+    try {
+      if (tick % 2) onHands(hand.detectForVideo(cam, t), t / 1000);
+      else onFace(face.detectForVideo(cam, t));
+      drawOverlay();
+    } catch (e) {}
+  }
+  requestAnimationFrame(loop);
+}
+
+// ☝️ふりふり検知：人差し指だけ立てた手の指先の左右の往復を数える
+const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+let wag = [], lastSeen = 0, lastFire = 0;
+function pointingTip(L) {
+  const w = L[0], size = D(w, L[5]);
+  if (size < 0.02) return null;
+  const extended = D(w, L[8]) > D(w, L[6]) * 1.15 && D(L[5], L[8]) > size * 0.55;
+  const curled = [[12, 10], [16, 14], [20, 18]].filter(([tip, pip]) => D(w, L[tip]) < D(w, L[pip]) * 1.1).length;
+  if (!extended || curled < 2 || L[8].y > L[5].y) return null; // 指先が付け根より上（画像のyは下向き）
+  return { x: L[8].x, size };
+}
+function onHands(r, t) {
+  lastHands = r.landmarks || [];
+  pointIdx = lastHands.findIndex(L => pointingTip(L));
+  const p = pointIdx >= 0 ? pointingTip(lastHands[pointIdx]) : null;
+  if (p) { wag.push({ t, ...p }); lastSeen = t; }
+  wag = wag.filter(s => t - s.t < 1.5);
+  if (t - lastSeen > 0.4) wag = [];
+  $('handState').textContent = p ? `☝️ 人差し指を検知（${wag.length}）` : lastHands.length ? '✋ 手あり' : '—';
+  if (wag.length < 6 || t - lastFire < 3 || player?.getPlayerState?.() !== 1) return;
+  const sizes = wag.map(s => s.size).sort((a, b) => a - b);
+  const thr = (0.75 - S.settings.sens) * sizes[sizes.length >> 1];
+  let dir = 0, ext = wag[0].x, rev = 0;
+  for (const s of wag.slice(1)) {
+    if (dir === 0) { if (Math.abs(s.x - ext) > thr) { dir = Math.sign(s.x - ext); ext = s.x; } }
+    else if ((s.x - ext) * dir > 0) ext = s.x;
+    else if (Math.abs(s.x - ext) > thr) { rev++; dir = -dir; ext = s.x; }
+  }
+  if (rev >= 2) {
+    lastFire = t; wag = [];
+    $('flash').classList.add('on'); setTimeout(() => $('flash').classList.remove('on'), 900);
+    advance(true);
+  }
+}
+
+// 表情：笑顔はブレンドシェイプ、見ているかは鼻と両頬の位置で顔の向きを推定
+let lastSample = 0;
+function onFace(r) {
+  const L = r.faceLandmarks?.[0], B = r.faceBlendshapes?.[0]?.categories;
+  lastFace = L || null;
+  let smile = 0, att = 0;
+  if (L && B) {
+    const g = n => B.find(c => c.categoryName === n)?.score || 0;
+    smile = clamp((g('mouthSmileLeft') + g('mouthSmileRight')) / 2 / 0.6);
+    const ratio = (L[1].x - L[234].x) / ((L[454].x - L[234].x) || 1);
+    att = clamp(1 - Math.abs(ratio - 0.5) / 0.3);
+  }
+  smileNow = smile;
+  $('smileBar').style.width = (smile * 100) + '%'; $('smileVal').textContent = Math.round(smile * 100);
+  $('attBar').style.width = (att * 100) + '%'; $('attVal').textContent = L ? Math.round(att * 100) : '—';
+  if (!curId || player.getPlayerState?.() !== 1) return;
+  const s = st(curId);
+  s.smileSum += smile; s.attSum += att; s.samples++;
+  if (now() - lastSample >= 0.5) {
+    lastSample = now();
+    curSmiles.push(smile); drawSpark();
+    log('sample', { smile: +smile.toFixed(2), att: +att.toFixed(2) });
+  }
+}
+
+// ---------- 解析の重ね描き ----------
+const ov = $('ov'), octx = ov.getContext('2d');
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const LIPS = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146,61];
+function drawOverlay() {
+  const W = cam.videoWidth, H = cam.videoHeight;
+  if (!W) return;
+  if (ov.width !== W) { ov.width = W; ov.height = H; }
+  octx.clearRect(0, 0, W, H);
+  if (!S.settings.overlay) return;
+  if (lastFace) {
+    octx.fillStyle = 'rgba(255,255,255,.35)';
+    for (let i = 0; i < lastFace.length; i += 2) { const p = lastFace[i]; octx.fillRect(p.x * W - 1, p.y * H - 1, 2, 2); }
+    octx.strokeStyle = `hsl(${40 + smileNow * 90} 90% 60%)`; octx.lineWidth = 4;
+    octx.beginPath(); LIPS.forEach((k, i) => { const p = lastFace[k]; i ? octx.lineTo(p.x * W, p.y * H) : octx.moveTo(p.x * W, p.y * H); }); octx.stroke();
+  }
+  lastHands.forEach((L, h) => {
+    const on = h === pointIdx;
+    octx.strokeStyle = on ? '#ffb547' : 'rgba(109,179,255,.9)'; octx.lineWidth = on ? 6 : 3;
+    octx.beginPath(); for (const [a, b] of BONES) { octx.moveTo(L[a].x * W, L[a].y * H); octx.lineTo(L[b].x * W, L[b].y * H); } octx.stroke();
+    if (on) { octx.fillStyle = '#ffb547'; octx.beginPath(); octx.arc(L[8].x * W, L[8].y * H, 14, 0, 7); octx.fill(); }
+  });
+}
+
+// 笑顔の推移（この動画）
+const sp = $('spark'), sctx = sp.getContext('2d');
+function drawSpark() {
+  const w = sp.clientWidth, h = sp.clientHeight, r = devicePixelRatio || 1;
+  if (!w || !h) return;
+  if (sp.width !== w * r) { sp.width = w * r; sp.height = h * r; }
+  sctx.setTransform(r, 0, 0, r, 0, 0); sctx.clearRect(0, 0, w, h);
+  sctx.strokeStyle = '#33363d'; sctx.lineWidth = 1;
+  for (const y of [0.25, 0.5, 0.75]) { sctx.beginPath(); sctx.moveTo(0, h * y); sctx.lineTo(w, h * y); sctx.stroke(); }
+  const data = curSmiles.slice(-240), n = Math.max(data.length, 60);
+  if (data.length < 2) return;
+  const pts = data.map((v, i) => [i / (n - 1) * w, h - 4 - v * (h - 8)]);
+  sctx.fillStyle = 'rgba(95,208,138,.18)';
+  sctx.beginPath(); sctx.moveTo(pts[0][0], h); pts.forEach(p => sctx.lineTo(...p)); sctx.lineTo(pts.at(-1)[0], h); sctx.fill();
+  sctx.strokeStyle = '#5fd08a'; sctx.lineWidth = 2;
+  sctx.beginPath(); pts.forEach((p, i) => i ? sctx.lineTo(...p) : sctx.moveTo(...p)); sctx.stroke();
+}
+new ResizeObserver(drawSpark).observe(sp);
+
+// ---------- 開始・終了 ----------
+async function startSession() {
+  if (!playerReady) { $('status').textContent = 'プレーヤーを準備中です。少し待ってもう一度押してください'; return; }
+  $('startBtn').disabled = true;
+  await loadSources(false);
+  if (!usable().length) { $('status').textContent = '動画を読み込めませんでした。「動画を登録・設定」から追加してください'; $('startBtn').disabled = false; return; }
+  try {
+    $('status').textContent = 'カメラを起動しています…';
+    stream = await openCamera();
+    cam.srcObject = stream; await cam.play();
+    $('status').textContent = '表情と手の検知モデルを読み込んでいます（初回は少し時間がかかります）…';
+    if (!hand) await initVision();
+  } catch (e) {
+    $('status').textContent = 'カメラか検知モデルを使えませんでした：' + (e.message || e);
+    $('startBtn').disabled = false; return;
+  }
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  t0 = performance.now(); timeline = []; curId = null; sessionOn = true;
+  startRecording();
+  $('start').style.display = 'none';
+  $('gear').style.display = 'grid';
+  applySettings();
+  clockTimer = setInterval(() => {
+    $('recTag').textContent = '● REC ' + mmss(now());
+    const d = player.getDuration?.() || 0;
+    $('progBar').style.width = d ? (player.getCurrentTime() / d * 100) + '%' : '0';
+  }, 1000);
+  advance(false);
+  requestAnimationFrame(loop);
+}
+
+let videoBlob = null;
+function stopSession() {
+  if (!sessionOn) return;
+  if (curId) finishVideo(curId, false);
+  sessionOn = false; clearTimeout(stallTimer); clearInterval(clockTimer);
+  player?.stopVideo?.();
+  $('panel').classList.remove('on');
+  const total = now();
+  rec.onstop = () => {
+    videoBlob = new Blob(chunks, { type: mime || 'video/mp4' });
+    stream.getTracks().forEach(t => t.stop());
+    const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-').slice(0, 16);
+    const ext = (mime || 'video/mp4').includes('webm') ? 'webm' : 'mp4';
+    const logBlob = new Blob([JSON.stringify({ startedAt: stamp, videos: S.items, events: timeline }, null, 1)], { type: 'application/json' });
+    $('dlVideo').href = URL.createObjectURL(videoBlob); $('dlVideo').download = `reaction_${stamp}.${ext}`;
+    $('dlLog').href = URL.createObjectURL(logBlob); $('dlLog').download = `reaction_${stamp}.json`;
+    const vids = new Set(timeline.filter(e => e.kind === 'start').map(e => e.id)).size;
+    $('savedInfo').textContent = `${mmss(total)}・${vids}本の動画。この画面を閉じると録画は消えるので、先に保存してください。`;
+    $('saved').classList.add('on');
+  };
+  rec.stop();
+  wakeLock?.release?.(); wakeLock = null;
+  $('gear').style.display = 'none';
+}
+
+// ---------- 設定パネル ----------
+function renderList() {
+  const srcNames = [...new Set([...S.sources.map(s => s.name), ...S.items.map(v => v.src).filter(Boolean)])];
+  $('srcList').innerHTML = srcNames.map(n => [n, srcScore(n)]).sort((a, b) => b[1] - a[1]).map(([n, sc]) => {
+    const src = S.sources.find(s => s.name === n);
+    const all = S.items.filter(v => v.src === n), pl = all.filter(v => played(v.id)).length;
+    const warn = src && src.ok === false ? '・読み込めませんでした（IDを確認してください）' : '';
+    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>${all.length}本・再生済み${pl}本・平均${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
+  }).join('');
+  const items = ranked(null);
+  $('listTitle').textContent = `動画（${items.length}本・反応が良い順に上位40本）`;
+  $('list').innerHTML = items.slice(0, 40).map(v => {
+    const s = S.stats[v.id], sc = score(v.id);
+    const info = (v.src ? v.src + '・' : '') + (s && s.samples ? `${s.plays}回・笑顔${Math.round(s.smileSum / s.samples * 100)}%・すぐ次へ${s.earlySkips}回` : '未再生');
+    return `<div class="it"><div><b>${esc(v.title || v.id)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>${esc(info)}</small></div><button data-del="${esc(v.id)}">削除</button></div>`;
+  }).join('') || '<p class="note">まだ動画がありません</p>';
+}
+function applySettings() {
+  $('app').classList.toggle('solo', !S.settings.side);
+  $('hint').style.left = S.settings.side ? '31%' : '50%';
+  drawSpark();
+}
+function openPanel() {
+  for (const k of ['explore', 'sens', 'maxMin']) $(k).value = S.settings[k];
+  $('maxMinVal').textContent = S.settings.maxMin;
+  for (const k of ['mic', 'overlay']) $(k).checked = S.settings[k];
+  $('side_').checked = S.settings.side;
+  $('stopBtn').style.display = sessionOn ? '' : 'none';
+  renderList(); $('panel').classList.add('on');
+}
+
+$('addBtn').onclick = async () => {
+  const words = $('urls').value.split(/\s+/).filter(Boolean);
+  let added = 0;
+  for (const w of words) {
+    const ch = w.match(/UC[\w-]{22}/)?.[0];
+    if (ch && !w.includes('watch')) {
+      if (!S.sources.some(s => s.channelId === ch)) { S.sources.push({ name: 'チャンネル ' + ch.slice(2, 8), channelId: ch }); added++; }
+      continue;
+    }
+    const id = parseId(w);
+    if (id && !S.items.some(v => v.id === id)) { S.items.push({ id, src: '個別に追加' }); added++; }
+  }
+  if (added && playerReady && !sessionOn) await loadSources(false);
+  save(); $('urls').value = ''; renderList();
+  $('listTitle').textContent += added ? `　${added}本追加しました` : '　追加できるURLがありませんでした';
+};
+$('list').onclick = e => {
+  const id = e.target.dataset?.del; if (!id) return;
+  const it = S.items.find(v => v.id === id); if (it) it.removed = true; save(); renderList(); // 消した動画は読み込み直しても戻さない
+};
+for (const k of ['explore', 'sens', 'maxMin']) $(k).oninput = () => { S.settings[k] = +$(k).value; $('maxMinVal').textContent = S.settings.maxMin; save(); };
+$('srcList').onclick = e => {
+  const n = e.target.dataset?.delsrc; if (!n) return;
+  S.sources = S.sources.filter(s => s.name !== n); S.items = S.items.filter(v => v.src !== n); save(); renderList();
+};
+$('reloadSrc').onclick = async () => {
+  if (sessionOn) { $('listTitle').textContent = '記録中は読み込み直せません'; return; }
+  if (!playerReady) return;
+  S.items.forEach(v => { if (v.out) delete v.out; });
+  await loadSources(true); renderList();
+};
+for (const k of ['mic', 'overlay']) $(k).onchange = () => { S.settings[k] = $(k).checked; save(); };
+$('side_').onchange = () => { S.settings.side = $('side_').checked; save(); applySettings(); };
+$('resetBtn').onclick = () => { if (confirm('反応データ（スコア）を全部消しますか？登録した動画は残ります。')) { S.stats = {}; save(); renderList(); } };
+$('stopBtn').onclick = stopSession;
+$('closePanel').onclick = () => { $('panel').classList.remove('on'); renderNow(); };
+$('openSettings1').onclick = openPanel;
+$('startBtn').onclick = startSession;
+$('againBtn').onclick = () => { $('saved').classList.remove('on'); $('start').style.display = 'grid'; $('startBtn').disabled = false; $('status').textContent = ''; };
+$('shareBtn').onclick = async () => {
+  try {
+    const f = new File([videoBlob], $('dlVideo').download, { type: videoBlob.type });
+    await navigator.share({ files: [f] });
+  } catch (e) { if (e.name !== 'AbortError') $('savedInfo').textContent = '共有できませんでした。「動画をダウンロード」を使ってください。'; }
+};
+
+// 子どもが触らないよう、歯車は1.2秒長押しで開く
+let holdTimer;
+$('gear').addEventListener('pointerdown', () => { $('gear').classList.add('hold'); holdTimer = setTimeout(() => { $('gear').classList.remove('hold'); openPanel(); }, 1200); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('gear').addEventListener(ev, () => { clearTimeout(holdTimer); $('gear').classList.remove('hold'); });
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && sessionOn) try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+});
+applySettings();
+}
+</script>
+</body>
+</html>
