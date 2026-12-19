@@ -87,7 +87,6 @@ small{color:var(--sub);font-size:13px}
       <div class="m"><span>見ている</span><div class="bar"><i id="attBar"></i></div><b id="attVal">0</b></div>
       <button id="gazeSet" class="wideHide" style="min-height:36px;font-size:13px;padding:0 10px">いま画面を見ている（目線の基準にする）</button>
       <div class="m"><span>動き</span><div class="bar"><i id="moveBar"></i></div><b id="moveVal">—</b></div>
-      <div class="m"><span>声</span><div class="bar"><i id="voiceBar"></i></div><b id="voiceVal">—</b></div>
       <div class="m" id="handRow"><span>手</span><b id="handState">—</b></div>
       <div class="m" id="faceRow"><span>顔</span><b id="faceState">—</b></div>
     </div>
@@ -215,16 +214,11 @@ small{color:var(--sub);font-size:13px}
 
     <h3>体の動き</h3>
     <label>体の動き（クネクネ・ゆらゆら）もリアクションとして使う <input type="checkbox" id="move"></label>
-    <p class="note">食事用の椅子で上半身が映る想定で、頭のゆれ（顔の位置の動き）と、顔のすぐ下（上半身）の映像の動きを測ります。横から入る親の手やスプーンはなるべく数えません。リアクションは「見ている」「笑顔」「体の動き」を中心に判定し、声は補助として使います。</p>
-
-    <h3>声</h3>
-    <label>声もリアクションとして使う <input type="checkbox" id="voice"></label>
-    <p class="note">マイクの音の大きさだけをiPadの中で測り、子どもが声を出していた量と「声を出して笑った」回数を学習と分析に使います。音そのものは保存も送信もしません。動画の音はiPadのエコー除去でなるべく消してから測りますが、大きな音の場面では声と間違えることがあります。マイクを使うと、iPadによってはYouTubeの音量が少し下がります。</p>
+    <p class="note">食事用の椅子で上半身が映る想定で、頭のゆれ（顔の位置の動き）と、顔のすぐ下（上半身）の映像の動きを測ります。横から入る親の手やスプーンはなるべく数えません。リアクションは「見ている」「笑顔」「体の動き」で判定します。</p>
 
     <h3>録画</h3>
     <label>顔の映像を録画する <input type="checkbox" id="record"></label>
-    <label>録画に声も入れる <input type="checkbox" id="mic"></label>
-    <p class="note">録画しなくても、表情の解析と視聴の記録は残ります。声を入れると、iPadによってはYouTubeの音量が下がります。</p>
+    <p class="note">録画は映像だけで、音は入りません（マイクは使いません）。録画しなくても、表情の解析と視聴の記録は残ります。</p>
 
     <h3>チャンネル（反応が良い順）</h3>
     <div class="lst" id="srcList"></div>
@@ -406,15 +400,14 @@ function tagsOf(title) {
 }
 
 // ---------- 反応スコアとおすすめ ----------
-// 再生済み：笑顔・見ている・体の動き（＋声）・最後まで見たか、すぐ次へは減点
+// 再生済み：見ている・笑顔・体の動き・最後まで見たか、すぐ次へは減点
 // 未再生：同じチャンネルの平均40% ＋ 同じ内容の平均60%（内容が分からなければチャンネルだけ）
 const played = id => { const s = S.stats[id]; return !!(s && s.plays && s.samples >= 20); };
-// いちばん大事なのは「画面を見ているか」。次に笑顔、体の動き。声は補助。記録が無い項目は除いて重みを配分し直す
+// いちばん大事なのは「画面を見ているか」。次に笑顔、体の動き。記録が無い項目は除いて重みを配分し直す
 function ownScore(id) {
   const s = S.stats[id], n = s.plays;
   const parts = [[0.45, s.attSum / s.samples], [0.3, s.smileSum / s.samples]];
   if (s.moveN) parts.push([0.15, Math.min(1, s.moveSum / s.moveN * 1.5)]);
-  if (s.voiceN) parts.push([0.1, 0.5 * Math.min(1, s.voiceSum / s.voiceN * 2) + 0.5 * Math.min(1, (s.laughs || 0) / n / 3)]);
   const wsum = parts.reduce((a, p) => a + p[0], 0), react = parts.reduce((a, p) => a + p[0] * p[1], 0) / wsum;
   return 0.8 * react + 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
 }
@@ -683,7 +676,7 @@ function voiceTick(tt) {
 function startRecording() {
   mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
     .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-  const recStream = S.settings.mic ? stream : new MediaStream(stream.getVideoTracks());
+  const recStream = new MediaStream(stream.getVideoTracks());
   rec = new MediaRecorder(recStream, mime ? { mimeType: mime, videoBitsPerSecond: 4e6 } : undefined);
   chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -738,7 +731,7 @@ function prepVision() {
 function loop() {
   if (!sessionOn) return;
   const t = performance.now();
-  voiceTick(t / 1000); moveTick(t / 1000);
+  moveTick(t / 1000);
   if (cam.readyState >= 2 && t - lastRun > 33) {
     lastRun = t; tick++;
     try {
@@ -955,7 +948,7 @@ async function startSession() {
   S.settings.record = $('recChk').checked; S.settings.layout = $('layoutSel').value; save();
   try {
     setLoad('cam', 0, 'カメラを起動しています…', '');
-    stream = await openCamera((S.settings.record && S.settings.mic) || S.settings.voice);
+    stream = await openCamera(false); // マイクは使わない（iPadの音量が下がるため）
     cam.srcObject = stream; await cam.play();
     setLoad('cam', 1);
     if (!playerReady) { setLoad(null, 0, '動画プレーヤーを準備しています…', ''); while (!playerReady) await sleep(200); }
@@ -971,7 +964,6 @@ async function startSession() {
   t0 = performance.now(); curId = null; sessionOn = true; sessionStarting = false;
   recording = S.settings.record;
   if (recording) startRecording();
-  startVoice();
   $('recTag').textContent = recording ? '● REC 0:00' : '解析中（録画なし）';
   $('recTag').classList.toggle('on', recording);
   $('start').style.display = 'none';
@@ -1076,7 +1068,7 @@ function renderReport() {
       <div class="kpi"><small>動画の本数</small><b>${vs.length}本</b></div>
       <div class="kpi"><small>笑顔の平均</small><b style="color:${smileColor(avgSm)}">${Math.round(avgSm * 100)}</b></div>
       <div class="kpi"><small>動き／ノリノリ</small><b>${avgMv == null ? '—' : Math.round(avgMv * 100)}／${nrs}回</b></div>
-      <div class="kpi"><small>声で笑った／次へ</small><b>${lgs}／${skips}回</b></div>
+      <div class="kpi"><small>途中で次へ</small><b>${skips}回</b></div>
     </div>
     <div class="card"><h3>1日の流れ（${tm(first)}〜${tm(last)}）</h3>
       <div class="tl">${vs.map(v => `<i title="${esc(v.title)}" style="flex:${Math.max(v.sec, 5)};background:${attColor(v.at)}"></i>`).join('')}</div>
@@ -1087,7 +1079,7 @@ function renderReport() {
       <div class="card"><h3>よく見ていた内容</h3>${byTag.length ? byTag.map(g => ({ k: g.k, at: tagAt(g.k) })).sort((a, b) => b.at - a.at).slice(0, 8).map(g => hbar(g.k, g.at, 1, Math.round(g.at * 100) + '%', attColor(g.at))).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
     </div>
     <div class="grid2">
-      <div class="card"><h3>よく笑った動画</h3>${byVideo.slice(0, 6).map(g => hbar((g.lg ? '😆' + g.lg + ' ' : '') + (g.title || g.k), g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('')}<p class="note">😆は声を出して笑った回数</p></div>
+      <div class="card"><h3>よく笑った動画</h3>${byVideo.slice(0, 6).map(g => hbar((g.title || g.k), g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('')}</div>
       <div class="card"><h3>よく笑った内容</h3>${byTag.length ? byTag.slice(0, 8).map(g => hbar(g.k, g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
       <div class="card"><h3>ノリノリだった動画（体の動き）</h3>${byMove.length ? byMove.slice(0, 6).map(g => hbar((g.nr ? '💃' + g.nr + ' ' : '') + g.title, g.mv, 1, Math.round(g.mv * 100), '#ff8f6b')).join('') + '<p class="note">💃は大きく動いていた回数</p>' : '<p class="note">体の動きの記録がまだありません。</p>'}</div>
       <div class="card"><h3>チャンネル別の視聴時間</h3>${bySrc.map(g => hbar(g.k, g.sec, maxSrc, dur(g.sec), 'var(--blue)')).join('')}</div>
@@ -1176,14 +1168,14 @@ function applySettings() {
 const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('holdSecVal').textContent = S.settings.holdSec; $('lagSecVal').textContent = S.settings.lagSec; $('awaySecVal').textContent = S.settings.awaySec ? S.settings.awaySec + '秒' : 'オフ'; };
 function openPanel() {
   for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).value = S.settings[k];
-  for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice', 'move']) $(k).checked = S.settings[k];
+  for (const k of ['overlay', 'full', 'mini', 'record', 'move']) $(k).checked = S.settings[k];
   for (const k of ['gesture', 'layout', 'camSide']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
 }
 for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
-for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice', 'move']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
+for (const k of ['overlay', 'full', 'mini', 'record', 'move']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
 for (const k of ['gesture', 'layout', 'camSide']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'camSide' && !gazeRefManual) { gazeHist = []; gazeRef = null; } if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
 $('addBtn').onclick = async () => {
   const words = $('urls').value.split(/\s+/).filter(Boolean);
@@ -1247,7 +1239,6 @@ function goFull() {
 }
 $('startBtn').onclick = () => {
   if (S.settings.full) goFull();
-  try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch (e) {}
   startSession();
 };
 $('fullNow').onclick = () => { $('panel').classList.remove('on'); goFull(); };
