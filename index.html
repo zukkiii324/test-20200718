@@ -359,7 +359,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-20 04:30';
+const APP_VERSION = '2026-12-20 04:35';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -906,12 +906,12 @@ function fire(label, kind) {
 }
 function onHands(r, t) {
   const hd = r.handedness || r.handednesses || [];
-  // 右手か左手か：解析の判定は「左右反転した自撮り映像」が前提なので、反転していないカメラ映像では左右を入れ替える。
-  // 判定に自信がないときは、顔より画面の左側にある手を右手とみなす（カメラから見ると子どもの右手は左側に映る）
+  // 右手か左手か：iPadのインカメラ映像はもともと左右反転しているので、解析の判定（Right/Left）をそのまま使う。
+  // 判定に自信がないときは、顔より映像の右側にある手を右手とみなす
   const sideOf = (L, i) => {
     const c = hd[i]?.[0];
-    let s = c ? (c.categoryName === 'Left' ? 'right' : 'left') : null;
-    if ((!c || c.score < 0.7) && childFace) s = L[0].x < childFace.x ? 'right' : 'left';
+    let s = c ? (c.categoryName === 'Right' ? 'right' : 'left') : null;
+    if ((!c || c.score < 0.7) && childFace) s = L[0].x > childFace.x ? 'right' : 'left';
     return s;
   };
   const all = (r.landmarks || []).map((L, i) => ({ L, side: sideOf(L, i) }));
