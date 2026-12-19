@@ -357,7 +357,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-19 19:00';
+const APP_VERSION = '2026-12-19 19:05';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -466,7 +466,7 @@ const isKaraoke = v => !!(v.title && KARAOKE.test(v.title));
 const lenOk = v => !v.dur || (v.dur >= S.settings.minMin * 60 && v.dur <= S.settings.maxMin * 60);
 const usable = () => S.items.filter(v => !v.out && !v.removed && lenOk(v) && !isKaraoke(v));
 // 3〜4分（3.5分前後）に近いほど少しだけ加点
-const lenBonus = v => v.dur ? 0.06 * Math.max(0, 1 - Math.abs(v.dur / 60 - 3.5) / 2.5) : 0;
+const lenBonus = v => v.dur ? 0.06 * Math.max(0, 1 - Math.abs(v.dur / 60 - 3.5) / 2.5) : 0.03;
 function makeCtx() {
   const src = {}, tags = {};
   for (const v of usable()) {
@@ -502,16 +502,19 @@ function chooseNext(cur) {
     pool = all.filter(v => v.id !== cur && (seen[v.id] || 0) === minSeen);
     if (!pool.length) pool = all;
   }
+  // 本数の多いチャンネルに偏らないよう、まずチャンネルを選ぶ。
+  // 反応の良いチャンネルほど選ばれやすいが、どのチャンネルも最低限は回ってくるようにする
+  const ctx = makeCtx(), srcs = [...new Set(pool.map(v => v.src))];
+  const lastSrc = itemOf(cur)?.src;
+  const wts = srcs.map(s => (0.35 + shrink(ctx.src[s])) * (s === lastSrc && srcs.length > 1 ? 0.6 : 1));
+  let r = Math.random() * wts.reduce((a, b) => a + b, 0), src = srcs[0];
+  for (let i = 0; i < srcs.length; i++) { r -= wts[i]; if (r <= 0) { src = srcs[i]; break; } }
+  const inSrc = pool.filter(v => v.src === src);
   if (Math.random() < S.settings.explore) {
-    // 試すときはチャンネルを均等に選ぶ（本数の多いチャンネルに偏らないように）
-    const srcs = [...new Set(pool.map(v => v.src))];
-    const src = srcs[Math.floor(Math.random() * srcs.length)];
-    const inSrc = pool.filter(v => v.src === src), knownLen = inSrc.filter(v => v.dur);
-    const pick = knownLen.length ? knownLen : inSrc;
+    const knownLen = inSrc.filter(v => v.dur), pick = knownLen.length ? knownLen : inSrc;
     return pick[Math.floor(Math.random() * pick.length)];
   }
-  const ctx = makeCtx();
-  return pool.map(v => [v, predict(v, ctx) + lenBonus(v) + Math.random() * 0.05]).sort((a, b) => b[1] - a[1])[0][0];
+  return inSrc.map(v => [v, predict(v, ctx) + lenBonus(v) + Math.random() * 0.05]).sort((a, b) => b[1] - a[1])[0][0];
 }
 
 // ---------- 読み込みの進み具合 ----------
@@ -594,8 +597,10 @@ async function probeDurations() {
   probeBusy = true;
   for (;;) {
     if (listsPromise) await listsPromise;
-    const v = S.items.find(x => !x.dur && !x.out && !x.removed && !x.noDur);
-    if (!v) break;
+    const todo = S.items.filter(x => !x.dur && !x.out && !x.removed && !x.noDur && !isKaraoke(x));
+    if (!todo.length) break;
+    const done = {}; for (const x of S.items) if (x.dur) done[x.src] = (done[x.src] || 0) + 1;
+    const v = todo.reduce((a, b) => (done[b.src] || 0) < (done[a.src] || 0) ? b : a);
     probeErr = false;
     try { probe.cueVideoById(v.id); } catch (e) { break; }
     let d = 0;
@@ -1243,8 +1248,9 @@ function renderList() {
   $('srcList').innerHTML = srcNames.map(n => [n, shrink(ctx.src[n])]).sort((a, b) => b[1] - a[1]).map(([n, sc]) => {
     const src = S.sources.find(s => s.name === n);
     const all = usable().filter(v => v.src === n), pl = all.filter(v => played(v.id)).length;
+    const loaded = S.items.filter(v => v.src === n && !v.removed).length, checking = S.items.filter(v => v.src === n && !v.dur && !v.out && !v.removed && !v.noDur).length;
     const warn = src && src.ok === false ? '・読み込めませんでした（IDを確認してください）' : '';
-    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>${all.length}本・再生済み${pl}本・${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
+    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>読み込み${loaded}本・流せる${all.length}本${checking ? `（長さ確認中${checking}本）` : ''}・再生済み${pl}本・${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
   }).join('');
   const tagRows = Object.entries(ctx.tags).map(([k, x]) => [k, shrink(x), x.n]).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const titled = usable().filter(v => v.title).length;
