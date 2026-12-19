@@ -81,6 +81,7 @@ small{color:var(--sub);font-size:13px}
     <div class="meters">
       <div class="m"><span>笑顔</span><div class="bar"><i id="smileBar"></i></div><b id="smileVal">0</b></div>
       <div class="m"><span>見ている</span><div class="bar"><i id="attBar"></i></div><b id="attVal">0</b></div>
+      <button id="gazeSet" class="wideHide" style="min-height:36px;font-size:13px;padding:0 10px">いま画面を見ている（目線の基準にする）</button>
       <div class="m"><span>動き</span><div class="bar"><i id="moveBar"></i></div><b id="moveVal">—</b></div>
       <div class="m"><span>声</span><div class="bar"><i id="voiceBar"></i></div><b id="voiceVal">—</b></div>
       <div class="m" id="handRow"><span>手</span><b id="handState">—</b></div>
@@ -136,7 +137,7 @@ small{color:var(--sub);font-size:13px}
 <div id="start">
   <div class="box">
     <h1>リアクションプレーヤー</h1>
-    <p>動画を流しながら、見ているか・笑顔・体の動きをインカメラで解析します。☝️指を立てるか、しばらく見ていないと次の動画へ。よく笑った動画や内容ほど、次に選ばれやすくなります。</p>
+    <p>動画を流しながら、画面を見ているか・笑顔・体の動きをインカメラで解析します。☝️指を立てるか、しばらく見ていないと次の動画へ。よく笑った動画や内容ほど、次に選ばれやすくなります。</p>
     <div class="opts">
       <label><input type="checkbox" id="recChk"> 顔の映像を録画する</label>
       <label>表示 <select id="layoutSel"><option value="split">左に動画・右に解析</option><option value="wide">動画を画面いっぱい</option></select></label>
@@ -188,6 +189,9 @@ small{color:var(--sub);font-size:13px}
     <h3>追いかける顔</h3>
     <p class="note">親と一緒に映っても、子どもの顔だけを解析します。最初は一番小さい顔を子どもとみなし、その顔を位置で追いかけます。違う顔を追っていたら、カメラの映像で子どもの顔をタップしてください。☝️の合図も、子どもの顔の近くにある手だけを数えます。</p>
     <div class="acts"><button id="unlockFace">追いかける顔をリセット</button></div>
+    <h3>目線（見ているか）</h3>
+    <p class="note">いちばん大事な指標です。顔の向きと黒目の向きを測り、その子がふだん画面を見ているときの向きからどれだけずれたかで判定します。基準は最初の数秒で自動で決まり、その後も直近の様子に合わせて少しずつ更新されます。うまく合わないときは、子どもが画面を見ている瞬間に右側の「いま画面を見ている」を押すと、その向きを基準に固定します。</p>
+    <div class="acts"><button id="gazeAuto">目線の基準を自動に戻す</button></div>
 
     <h3>次へ進む条件</h3>
     <label>合図 <select id="gesture"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
@@ -261,6 +265,11 @@ small{color:var(--sub);font-size:13px}
 .rec div{background:var(--card);border-radius:10px;padding:8px 12px}
 .rec b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{color:var(--sub);padding:20px 0}
+.gk{grid-template-columns:repeat(4,minmax(0,1fr))!important;margin-bottom:10px}
+.gk .kpi{background:var(--card)}
+.acol{display:flex;align-items:flex-end;gap:2px;height:110px;margin-top:8px}
+.acol i{flex:1;border-radius:3px 3px 0 0;min-height:3px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--sub)}
 @media(max-width:1000px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -312,6 +321,7 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 const dur = s => s >= 3600 ? `${Math.floor(s / 3600)}時間${Math.round(s % 3600 / 60)}分` : s >= 60 ? `${Math.round(s / 60)}分` : `${Math.round(s)}秒`;
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const attColor = a => `hsl(212 ${40 + clamp(a) * 50}% ${30 + clamp(a) * 32}%)`;
 const smileColor = s => `hsl(${30 + clamp(s) * 110} 75% ${48 + clamp(s) * 8}%)`;
 
 // ---------- 保存データ（このiPadのSafariの中だけ） ----------
@@ -388,11 +398,11 @@ function tagsOf(title) {
 // 再生済み：笑顔・見ている・体の動き（＋声）・最後まで見たか、すぐ次へは減点
 // 未再生：同じチャンネルの平均40% ＋ 同じ内容の平均60%（内容が分からなければチャンネルだけ）
 const played = id => { const s = S.stats[id]; return !!(s && s.plays && s.samples >= 20); };
-// リアクションの中心は「笑顔」「見ている」「体の動き」。声は補助。記録が無い項目は除いて重みを配分し直す
+// いちばん大事なのは「画面を見ているか」。次に笑顔、体の動き。声は補助。記録が無い項目は除いて重みを配分し直す
 function ownScore(id) {
   const s = S.stats[id], n = s.plays;
-  const parts = [[0.35, s.smileSum / s.samples], [0.3, s.attSum / s.samples]];
-  if (s.moveN) parts.push([0.25, Math.min(1, s.moveSum / s.moveN * 1.5)]);
+  const parts = [[0.45, s.attSum / s.samples], [0.3, s.smileSum / s.samples]];
+  if (s.moveN) parts.push([0.15, Math.min(1, s.moveSum / s.moveN * 1.5)]);
   if (s.voiceN) parts.push([0.1, 0.5 * Math.min(1, s.voiceSum / s.voiceN * 2) + 0.5 * Math.min(1, (s.laughs || 0) / n / 3)]);
   const wsum = parts.reduce((a, p) => a + p[0], 0), react = parts.reduce((a, p) => a + p[0] * p[1], 0) / wsum;
   return 0.8 * react + 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
@@ -543,7 +553,7 @@ function advance(reason) {
   curId = next.id; curSmiles = []; videoStartAt = performance.now() / 1000; holdStart = null; awayStart = null;
   recent = [...recent, curId].slice(-10);
   st(curId).plays++; save();
-  view = { d: dayKey(new Date()), ts: Date.now(), id: curId, src: next.src, sec: 0, sm: 0, at: 0, n: 0, c: [], w: 0, wn: 0, wt: 0, vo: 0, vn: 0, lg: 0, mv: 0, mn: 0, nr: 0, nrT: 0, end: '' };
+  view = { d: dayKey(new Date()), ts: Date.now(), id: curId, src: next.src, sec: 0, sm: 0, at: 0, n: 0, c: [], w: 0, wn: 0, wt: 0, vo: 0, vn: 0, lg: 0, mv: 0, mn: 0, nr: 0, nrT: 0, ac: [], aw: 0, la: 0, laS: null, laC: false, fl: null, ls: 0, stS: null, end: '' };
   player.loadVideoById(curId);
   renderNow(); drawSpark();
   clearTimeout(stallTimer);
@@ -562,7 +572,7 @@ function finishVideo(id, reason) {
     const v = view; view = null;
     if (v.sec >= 3) {
       V.push({ d: v.d, ts: v.ts, id: v.id, src: v.src, title: titleOf(v.id), sec: v.sec,
-        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, vo: v.vn ? +(v.vo / v.vn).toFixed(3) : null, lg: v.lg, mv: v.mn ? +(v.mv / v.mn).toFixed(3) : null, nr: v.nr, c: v.c, end: reason, frac: +frac.toFixed(2) });
+        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, vo: v.vn ? +(v.vo / v.vn).toFixed(3) : null, lg: v.lg, mv: v.mn ? +(v.mv / v.mn).toFixed(3) : null, nr: v.nr, ac: v.ac, la: v.la, fl: v.fl, ls: Math.round(v.ls), c: v.c, end: reason, frac: +frac.toFixed(2) });
       saveViews();
     }
   }
@@ -778,6 +788,21 @@ function onHands(r, t) {
 }
 
 // 子どもの顔だけを追う：一度決めた顔を位置で追いかける（最初は一番小さい顔＝子ども、タップで変更）
+// 「画面を見ている向き」はカメラと画面と子どもの位置で変わるので、その子のふだんの向き（直近の中央値）を基準にする
+// 基準は「いま画面を見ている」ボタンで手動でも決められる
+let gazeHist = [], gazeRef = null, gazeRefManual = false;
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+const TOL = { yaw: 0.22, pitch: 0.12, gh: 0.35, gv: 0.35 };
+function attention(f, open) {
+  if (open) { gazeHist.push(f); if (gazeHist.length > 600) gazeHist.shift(); }
+  if (!gazeRefManual && gazeHist.length >= 30 && gazeHist.length % 15 === 0)
+    gazeRef = Object.fromEntries(Object.keys(TOL).map(k => [k, median(gazeHist.map(x => x[k]))]));
+  const ref = gazeRef || { yaw: 0, pitch: f.pitch, gh: 0, gv: f.gv };
+  const dev = Math.max(...Object.keys(TOL).map(k => Math.abs(f[k] - ref[k]) / TOL[k]));
+  gazeDev = dev;
+  return clamp(1 - Math.max(0, dev - 0.6) / 0.8);
+}
+let gazeDev = 0;
 let lock = null, childFace = null, otherFaces = [], gazeNow = null, eyesClosedSince = null, prevFacePos = null, swayNow = 0;
 const faceInfo = L => ({ x: L[1].x, y: L[1].y, w: Math.abs(L[454].x - L[234].x) || 0.1 });
 function pickChild(faces) {
@@ -816,17 +841,15 @@ function onFace(r) {
   if (L && B) {
     const g = n => B.find(c => c.categoryName === n)?.score || 0;
     smile = clamp((g('mouthSmileLeft') + g('mouthSmileRight')) / 2 / 0.6);
-    const ratio = (L[1].x - L[234].x) / ((L[454].x - L[234].x) || 1);
-    const head = clamp(1 - Math.abs(ratio - 0.5) / 0.3);
-    // 黒目の向き（左右・上）と目を閉じているかも見る。iPadのカメラは画面の上にあるので、少し下向きの目線は「見ている」
+    // 顔の向き（左右・上下）と黒目の向き（左右・上下）を測る
+    const yaw = (L[1].x - L[234].x) / ((L[454].x - L[234].x) || 1) - 0.5;
+    const eyeY = (L[33].y + L[263].y) / 2, pitch = (L[1].y - eyeY) / ((L[152].y - eyeY) || 1);
     const gh = ((g('eyeLookOutLeft') + g('eyeLookInRight')) - (g('eyeLookInLeft') + g('eyeLookOutRight'))) / 2;
-    const gu = (g('eyeLookUpLeft') + g('eyeLookUpRight')) / 2;
+    const gv = ((g('eyeLookUpLeft') + g('eyeLookUpRight')) - (g('eyeLookDownLeft') + g('eyeLookDownRight'))) / 2;
     const closed = (g('eyeBlinkLeft') + g('eyeBlinkRight')) / 2;
-    gazeNow = { h: gh, u: gu, closed };
-    const eye = (1 - clamp((Math.abs(gh) - 0.35) / 0.35)) * (1 - clamp((gu - 0.45) / 0.35));
     eyesClosedSince = closed > 0.6 ? (eyesClosedSince ?? performance.now() / 1000) : null;
     const shut = eyesClosedSince != null && performance.now() / 1000 - eyesClosedSince > 1.5; // まばたきは無視、1.5秒以上閉じていたら見ていない
-    att = shut ? 0 : head * eye;
+    att = shut ? 0 : attention({ yaw, pitch, gh, gv }, closed < 0.5);
   }
   smileNow = smile;
   $('smileBar').style.width = (smile * 100) + '%'; $('smileVal').textContent = Math.round(smile * 100);
@@ -840,8 +863,16 @@ function onFace(r) {
   s.smileSum += smile; s.attSum += att; s.samples++;
   if (view) {
     view.sm += smile; view.at += att; view.n++;
-    view.w += smile; view.wn++;
-    if (tt - view.wt >= 5) { if (view.wt) view.c.push(Math.round(view.w / view.wn * 100)); view.w = 0; view.wn = 0; view.wt = tt; }
+    view.w += smile; view.aw += att; view.wn++;
+    if (tt - view.wt >= 5) { if (view.wt) { view.c.push(Math.round(view.w / view.wn * 100)); view.ac.push(Math.round(view.aw / view.wn * 100)); } view.w = 0; view.aw = 0; view.wn = 0; view.wt = tt; }
+    // 目をそらした回数（2秒以上）と、最初に目をそらした動画の位置、集中が続いた最長時間
+    if (att < 0.35) {
+      view.stS = null; view.laS ??= tt;
+      if (tt - view.laS > 2 && !view.laC) { view.la++; view.laC = true; if (view.fl == null) view.fl = Math.max(0, Math.round((player.getCurrentTime?.() || 0) - 2)); }
+    } else {
+      view.laS = null; view.laC = false;
+      if (att >= 0.5) { view.stS ??= tt; view.ls = Math.max(view.ls, tt - view.stS); }
+    }
   }
   if (now() - lastSample >= 0.5) { lastSample = now(); curSmiles.push(smile); drawSpark(); }
 }
@@ -987,10 +1018,10 @@ function renderReport() {
   for (let i = 6; i >= 0; i--) {
     const k = dayKey(new Date(d.getTime() - i * 864e5)), dv = V.filter(v => v.d === k);
     const s = dv.reduce((a, v) => a + v.sec, 0);
-    days.push({ k, s, sm: s ? dv.reduce((a, v) => a + v.sm * v.sec, 0) / s : 0 });
+    days.push({ k, s, sm: s ? dv.reduce((a, v) => a + v.sm * v.sec, 0) / s : 0, at: s ? dv.reduce((a, v) => a + v.at * v.sec, 0) / s : 0 });
   }
   const maxDay = Math.max(1, ...days.map(x => x.s));
-  const daysHtml = `<div class="days">${days.map(x => `<div class="${x.k === reportDay ? 'sel' : ''}"><small>${x.s ? Math.round(x.s / 60) + '分' : ''}</small><i style="height:${x.s / maxDay * 100}%;background:${x.s ? smileColor(x.sm) : 'var(--line)'}"></i>${fromKey(x.k).toLocaleDateString('ja-JP', { weekday: 'short' })}</div>`).join('')}</div><p class="note">棒の色は笑顔の平均（黄色→緑ほどよく笑っていた）</p>`;
+  const daysHtml = `<div class="days">${days.map(x => `<div class="${x.k === reportDay ? 'sel' : ''}"><small>${x.s ? Math.round(x.s / 60) + '分' : ''}</small><i style="height:${x.s / maxDay * 100}%;background:${x.s ? attColor(x.at) : 'var(--line)'}"></i>${fromKey(x.k).toLocaleDateString('ja-JP', { weekday: 'short' })}</div>`).join('')}</div><p class="note">棒の色は画面を見ていた度合い（濃い青ほどよく見ていた）</p>`;
 
   const ctx = makeCtx();
   const recs = ranked(null, ctx).slice(0, 6).map(([v, sc]) => {
@@ -1006,6 +1037,7 @@ function renderReport() {
   const bySrc = group(vs, v => v.src).sort((a, b) => b.sec - a.sec);
   const byTag = group(vs, v => tagsOf(v.title)).sort((a, b) => b.sm - a.sm);
   const byMove = [...new Set(mvv.map(v => v.id))].map(id => { const xs = mvv.filter(v => v.id === id), s = xs.reduce((a, v) => a + v.sec, 0); return { title: xs[0].title, mv: s ? xs.reduce((a, v) => a + v.mv * v.sec, 0) / s : 0, nr: xs.reduce((a, v) => a + (v.nr || 0), 0) }; }).sort((a, b) => b.mv - a.mv);
+  const byAtt = [...new Set(vs.map(v => v.id))].map(id => { const xs = vs.filter(v => v.id === id), s = xs.reduce((a, v) => a + v.sec, 0); return { k: id, title: xs[0].title, at: s ? xs.reduce((a, v) => a + v.at * v.sec, 0) / s : 0 }; }).sort((a, b) => b.at - a.at);
   const tagAt = k => { const xs = vs.filter(v => tagsOf(v.title).includes(k)), s = xs.reduce((a, v) => a + v.sec, 0); return s ? xs.reduce((a, v) => a + v.at * v.sec, 0) / s : 0; };
   const maxSrc = Math.max(...bySrc.map(x => x.sec));
   const first = new Date(vs[0].ts), last = new Date(vs.at(-1).ts);
@@ -1016,20 +1048,24 @@ function renderReport() {
   $('reportBody').innerHTML = `
     <div class="kpis">
       <div class="kpi"><small>見た時間</small><b>${dur(total)}</b></div>
+      <div class="kpi"><small>画面を見ていた</small><b style="color:var(--blue)">${Math.round(avgAt * 100)}%</b></div>
       <div class="kpi"><small>動画の本数</small><b>${vs.length}本</b></div>
       <div class="kpi"><small>笑顔の平均</small><b style="color:${smileColor(avgSm)}">${Math.round(avgSm * 100)}</b></div>
-      <div class="kpi"><small>見ていた</small><b>${Math.round(avgAt * 100)}%</b></div>
       <div class="kpi"><small>動き／ノリノリ</small><b>${avgMv == null ? '—' : Math.round(avgMv * 100)}／${nrs}回</b></div>
       <div class="kpi"><small>声で笑った／次へ</small><b>${lgs}／${skips}回</b></div>
     </div>
     <div class="card"><h3>1日の流れ（${tm(first)}〜${tm(last)}）</h3>
-      <div class="tl">${vs.map(v => `<i title="${esc(v.title)}" style="flex:${Math.max(v.sec, 5)};background:${smileColor(v.sm)}"></i>`).join('')}</div>
-      <p class="note">1本ずつの長さと笑顔の度合い（黄色→緑ほどよく笑っていた）</p></div>
+      <div class="tl">${vs.map(v => `<i title="${esc(v.title)}" style="flex:${Math.max(v.sec, 5)};background:${attColor(v.at)}"></i>`).join('')}</div>
+      <p class="note">1本ずつの長さと、画面を見ていた度合い（濃い青ほどよく見ていた）</p></div>
+    ${gazeCard(vs)}
+    <div class="grid2">
+      <div class="card"><h3>よく見ていた動画</h3>${byAtt.slice(0, 6).map(g => hbar(g.title || g.k, g.at, 1, Math.round(g.at * 100) + '%', attColor(g.at))).join('')}</div>
+      <div class="card"><h3>よく見ていた内容</h3>${byTag.length ? byTag.map(g => ({ k: g.k, at: tagAt(g.k) })).sort((a, b) => b.at - a.at).slice(0, 8).map(g => hbar(g.k, g.at, 1, Math.round(g.at * 100) + '%', attColor(g.at))).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
+    </div>
     <div class="grid2">
       <div class="card"><h3>よく笑った動画</h3>${byVideo.slice(0, 6).map(g => hbar((g.lg ? '😆' + g.lg + ' ' : '') + (g.title || g.k), g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('')}<p class="note">😆は声を出して笑った回数</p></div>
       <div class="card"><h3>よく笑った内容</h3>${byTag.length ? byTag.slice(0, 8).map(g => hbar(g.k, g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
       <div class="card"><h3>ノリノリだった動画（体の動き）</h3>${byMove.length ? byMove.slice(0, 6).map(g => hbar((g.nr ? '💃' + g.nr + ' ' : '') + g.title, g.mv, 1, Math.round(g.mv * 100), '#ff8f6b')).join('') + '<p class="note">💃は大きく動いていた回数</p>' : '<p class="note">体の動きの記録がまだありません。</p>'}</div>
-      <div class="card"><h3>よく見ていた内容</h3>${byTag.length ? byTag.map(g => ({ k: g.k, at: tagAt(g.k) })).sort((a, b) => b.at - a.at).slice(0, 8).map(g => hbar(g.k, g.at, 1, Math.round(g.at * 100) + '%', 'var(--blue)')).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
       <div class="card"><h3>チャンネル別の視聴時間</h3>${bySrc.map(g => hbar(g.k, g.sec, maxSrc, dur(g.sec), 'var(--blue)')).join('')}</div>
       <div class="card"><h3>7日間の視聴時間</h3>${daysHtml}</div>
     </div>
@@ -1038,6 +1074,35 @@ function renderReport() {
       <div class="card"><h3>すぐ次へ進んだ動画</h3>${quick.length ? `<div class="rec">${quick.slice(0, 6).map(v => `<div><b>${esc(v.title)}</b><small>${esc(v.src)}・${esc(endLabel[v.end])}・${dur(v.sec)}で</small></div>`).join('')}</div>` : '<p class="note">ありませんでした。</p>'}</div>
     </div>
     <div class="card"><h3>見た動画（${vs.length}本）</h3>${vs.map(v => hbar(`${tm(new Date(v.ts))} ${v.title}`, v.sm, 1, `${dur(v.sec)}`, smileColor(v.sm))).join('')}</div>`;
+}
+function gazeCard(vs) {
+  const gv = vs.filter(v => Array.isArray(v.ac) && v.ac.length);
+  if (!gv.length) return '<div class="card"><h3>目線の分析</h3><p class="note">目線の記録がまだありません（次に見たときから記録されます）。</p></div>';
+  const best = Math.max(...gv.map(v => v.ls || 0));
+  const fls = gv.filter(v => v.fl != null).map(v => v.fl);
+  const avgFl = fls.length ? fls.reduce((a, b) => a + b, 0) / fls.length : null;
+  const laPer = gv.reduce((a, v) => a + (v.la || 0), 0) / gv.length;
+  const noLook = gv.filter(v => !v.la).length;
+  // 動画の前半・中盤・後半で見ていた割合
+  const th = [[], [], []];
+  for (const v of gv) { const n = v.ac.length; if (n < 3) continue; v.ac.forEach((x, i) => th[Math.min(2, Math.floor(i / n * 3))].push(x)); }
+  const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length / 100 : null;
+  // 動画が始まってからの経過時間ごと（5秒ずつ、最大4分）の見ていた割合
+  const B = 48, buckets = Array.from({ length: B }, (_, i) => gv.map(v => v.ac[i]).filter(x => x != null));
+  const last = buckets.findLastIndex(b => b.length >= 1);
+  const cols = buckets.slice(0, last + 1).map((b, i) => `<i title="${i * 5}秒〜：${Math.round(avg(b) * 100)}%（${b.length}本）" style="height:${Math.max(3, avg(b) * 100)}%;background:${attColor(avg(b))};opacity:${b.length >= 2 ? 1 : 0.5}"></i>`).join('');
+  return `<div class="card"><h3>目線の分析</h3>
+    <div class="kpis gk">
+      <div class="kpi"><small>集中が続いた最長</small><b>${dur(best)}</b></div>
+      <div class="kpi"><small>目をそらすまで（平均）</small><b>${avgFl == null ? 'そらさず' : dur(avgFl)}</b></div>
+      <div class="kpi"><small>そらした回数／1本</small><b>${laPer.toFixed(1)}回</b></div>
+      <div class="kpi"><small>ずっと見ていた動画</small><b>${noLook}本</b></div>
+    </div>
+    <div class="grid2">
+      <div><small>動画の前半・中盤・後半で見ていた割合</small>${['前半', '中盤', '後半'].map((k, i) => { const a = avg(th[i]); return hbar(k, a ?? 0, 1, a == null ? '—' : Math.round(a * 100) + '%', attColor(a ?? 0)); }).join('')}</div>
+      <div><small>動画が始まってからの時間ごとの見ていた割合</small><div class="acol">${cols}</div><div class="axis"><span>0秒</span><span>${dur(last * 5)}</span></div></div>
+    </div>
+    <p class="note">「目をそらした」は2秒以上画面から目が離れたとき。グラフが下がるところが、飽きやすいタイミングの目安です。</p></div>`;
 }
 $('dayPrev').onclick = () => { reportDay = dayKey(new Date(fromKey(reportDay).getTime() - 864e5)); renderReport(); };
 $('dayNext').onclick = () => { reportDay = dayKey(new Date(fromKey(reportDay).getTime() + 864e5)); renderReport(); };
@@ -1131,6 +1196,13 @@ $('camWrap').addEventListener('click', e => {
   const f = cands.reduce((a, b) => Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a);
   lock = { ...f, seen: performance.now() / 1000, manual: true };
 });
+$('gazeSet').onclick = () => {
+  const recent = gazeHist.slice(-10);
+  if (!recent.length) return;
+  gazeRef = Object.fromEntries(Object.keys(TOL).map(k => [k, median(recent.map(x => x[k]))])); gazeRefManual = true;
+  $('gazeSet').textContent = '基準にしました（自動に戻すには設定で）';
+};
+$('gazeAuto').onclick = () => { gazeRefManual = false; gazeHist = []; gazeRef = null; $('gazeSet').textContent = 'いま画面を見ている（目線の基準にする）'; $('gazeAuto').textContent = '自動に戻しました'; };
 $('unlockFace').onclick = () => { lock = null; $('unlockFace').textContent = 'リセットしました'; setTimeout(() => $('unlockFace').textContent = '追いかける顔をリセット', 1500); };
 
 // 全画面（iPadのSafariはタップした直後だけ許可される）
