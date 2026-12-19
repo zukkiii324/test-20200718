@@ -360,7 +360,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-19 20:20';
+const APP_VERSION = '2026-12-19 20:25';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -476,7 +476,10 @@ function ownScore(id) {
   if (N) { parts.push([0.1, s.intSum / N]); parts.push([0.1, s.leanSum / N]); }
   if (s.moveN) parts.push([0.1, Math.min(1, s.moveSum / s.moveN * 1.5)]);
   const wsum = parts.reduce((a, p) => a + p[0], 0), react = parts.reduce((a, p) => a + p[0] * p[1], 0) / wsum;
-  return 0.8 * react + 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
+  // 見方：最後まで見たか・どこまで見たか（割合）・開始から目をそらさず見続けた時間（2分で満点）
+  const comp = s.completions / n;
+  if (!s.wN) return 0.8 * react + 0.2 * comp - 0.35 * (s.earlySkips / n);
+  return 0.7 * react + 0.1 * comp + 0.1 * (s.fracSum / s.wN) + 0.1 * (s.holdSum / s.wN) - 0.35 * (s.earlySkips / n);
 }
 // カラオケ・歌なし版は流さない
 const KARAOKE = /カラオケ|からおけ|karaoke|オフボーカル|off\s?vocal|インスト|instrumental|歌なし|うたなし|ボーカルなし|ガイドメロディ|伴奏/i;
@@ -688,13 +691,19 @@ function finishVideo(id, reason) {
   save();
   if (view && view.id === id) {
     const v = view; view = null;
+    if (v.sec >= 3) {
+      // 開始から目をそらさず見続けた秒数（一度もそらさなければ、見た位置まで）
+      const hold = v.fl != null ? v.fl : t;
+      s.fracSum = (s.fracSum || 0) + Math.min(1, frac); s.holdSum = (s.holdSum || 0) + Math.min(1, hold / Math.min(d || 120, 120)); s.wN = (s.wN || 0) + 1; save();
+      v.hold = Math.round(hold);
+    }
     if (v.sec >= 15) {
       // 集中の続き方：見続けた最長時間の割合と、1分あたりの目をそらした回数
       s.focusSum = (s.focusSum || 0) + Math.min(1, v.ls / v.sec); s.laSum = (s.laSum || 0) + v.la / (v.sec / 60); s.focusN = (s.focusN || 0) + 1; save();
     }
     if (v.sec >= 3) {
       V.push({ d: v.d, ts: v.ts, id: v.id, src: v.src, title: titleOf(v.id), sec: v.sec,
-        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, vo: v.vn ? +(v.vo / v.vn).toFixed(3) : null, lg: v.lg, mv: v.mn ? +(v.mv / v.mn).toFixed(3) : null, nr: v.nr, ac: v.ac, la: v.la, fl: v.fl, ls: Math.round(v.ls), iv: v.n2 ? +(v.iv / v.n2).toFixed(3) : null, ln: v.n2 ? +(v.ln / v.n2).toFixed(3) : null, c: v.c, end: reason, frac: +frac.toFixed(2) });
+        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, vo: v.vn ? +(v.vo / v.vn).toFixed(3) : null, lg: v.lg, mv: v.mn ? +(v.mv / v.mn).toFixed(3) : null, nr: v.nr, ac: v.ac, la: v.la, fl: v.fl, ls: Math.round(v.ls), iv: v.n2 ? +(v.iv / v.n2).toFixed(3) : null, ln: v.n2 ? +(v.ln / v.n2).toFixed(3) : null, c: v.c, end: reason, frac: +frac.toFixed(2), pos: Math.round(t), len: Math.round(d), hold: v.hold ?? null, done: reason === 'end' || frac > 0.9 });
       saveViews();
     }
   }
@@ -1245,11 +1254,13 @@ function renderReport() {
       <div class="card"><h3>次に流しやすい動画（おすすめ）</h3><div class="rec">${recs}</div></div>
       <div class="card"><h3>すぐ次へ進んだ動画</h3>${quick.length ? `<div class="rec">${quick.slice(0, 6).map(v => `<div><b>${esc(v.title)}</b><small>${esc(v.src)}・${esc(endLabel[v.end])}・${dur(v.sec)}で</small></div>`).join('')}</div>` : '<p class="note">ありませんでした。</p>'}</div>
     </div>
-    <div class="card"><h3>見た動画（${vs.length}本）</h3>${vs.map(v => hbar(`${tm(new Date(v.ts))} ${v.title}`, v.sm, 1, `${dur(v.sec)}`, smileColor(v.sm))).join('')}</div>`;
+    <div class="card"><h3>見た動画（${vs.length}本）</h3>${vs.map(v => hbar(`${(v.done ?? v.end === 'end') ? '✓ ' : ''}${tm(new Date(v.ts))} ${v.title}`, v.frac ?? 0, 1, v.len ? `${mmss(v.pos)}/${mmss(v.len)}` : dur(v.sec), attColor(v.at))).join('')}<p class="note">✓は最後まで見た動画。バーはどこまで見たか、右は見た位置／動画の長さ、色は見ていた度合い。</p></div>`;
 }
 function mixCard(vs) {
   const wavg = (key, f = v => v[key]) => { const xs = vs.filter(v => f(v) != null), s = xs.reduce((a, v) => a + v.sec, 0); return s ? xs.reduce((a, v) => a + f(v) * v.sec, 0) / s : null; };
   const rows = [
+    ['最後まで見た割合', vs.length ? vs.filter(v => v.done ?? v.end === 'end').length / vs.length : null, '#b38bff'],
+    ['どこまで見たか', wavg('frac', v => v.frac ?? null), '#9b8bff'],
     ['見ていた', wavg('at'), 'var(--blue)'],
     ['集中の続き方', wavg('ls', v => v.sec >= 15 && v.ls != null ? Math.min(1, v.ls / v.sec) : null), '#8fb8ff'],
     ['笑顔', wavg('sm'), 'var(--good)'],
@@ -1257,7 +1268,7 @@ function mixCard(vs) {
     ['前のめり', wavg('ln'), '#5fd0c7'],
     ['体の動き', wavg('mv'), '#ff8f6b'],
   ];
-  return `<div class="card"><h3>反応の内訳（この日の平均）</h3>${rows.map(([k, x, c]) => hbar(k, x ?? 0, 1, x == null ? '—' : Math.round(x * 100), c)).join('')}<p class="note">笑顔・興味・前のめりは、その子のふだんの表情や距離を基準にした相対値です。評価は「見ていた」を中心に、これらを組み合わせて付けています。</p></div>`;
+  return `<div class="card"><h3>反応の内訳（この日の平均）</h3>${rows.map(([k, x, c]) => hbar(k, x ?? 0, 1, x == null ? '—' : Math.round(x * 100), c)).join('')}<p class="note">笑顔・興味・前のめりは、その子のふだんの表情や距離を基準にした相対値です。評価は「見ていた」を中心に、これらの反応（7割）と、最後まで見たか・どこまで見たか・開始から見続けた時間（3割）を組み合わせています。</p></div>`;
 }
 function gazeCard(vs) {
   const gv = vs.filter(v => Array.isArray(v.ac) && v.ac.length);
@@ -1266,6 +1277,7 @@ function gazeCard(vs) {
   const fls = gv.filter(v => v.fl != null).map(v => v.fl);
   const avgFl = fls.length ? fls.reduce((a, b) => a + b, 0) / fls.length : null;
   const laPer = gv.reduce((a, v) => a + (v.la || 0), 0) / gv.length;
+  const hs = vs.filter(v => v.hold != null).map(v => v.hold), avgHold = hs.length ? hs.reduce((a, b) => a + b, 0) / hs.length : null;
   const noLook = gv.filter(v => !v.la).length;
   // 動画の前半・中盤・後半で見ていた割合
   const th = [[], [], []];
@@ -1278,7 +1290,7 @@ function gazeCard(vs) {
   return `<div class="card"><h3>目線の分析</h3>
     <div class="kpis gk">
       <div class="kpi"><small>集中が続いた最長</small><b>${dur(best)}</b></div>
-      <div class="kpi"><small>目をそらすまで（平均）</small><b>${avgFl == null ? 'そらさず' : dur(avgFl)}</b></div>
+      <div class="kpi"><small>開始から見続けた（平均）</small><b>${avgHold == null ? (avgFl == null ? 'そらさず' : dur(avgFl)) : dur(avgHold)}</b></div>
       <div class="kpi"><small>そらした回数／1本</small><b>${laPer.toFixed(1)}回</b></div>
       <div class="kpi"><small>ずっと見ていた動画</small><b>${noLook}本</b></div>
     </div>
