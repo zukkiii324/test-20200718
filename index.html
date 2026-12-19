@@ -34,10 +34,14 @@ small{color:var(--sub);font-size:13px}
 #prog{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
 #prog i{display:block;height:100%;width:0;background:var(--acc)}
 /* ワイド：動画を画面いっぱいに、カメラは右下の小窓 */
+/* iPad Pro 11（第1世代）を横にするとカメラは左右の短い辺。カメラが右なら動画を右に寄せて、目線の角度を小さくする */
+#app.camRight{grid-template-columns:clamp(260px,26vw,320px) minmax(0,1fr)}
+#app.camRight #side{order:-1}
 #app.wide{grid-template-columns:minmax(0,1fr);padding:0;gap:0}
 #app.wide #pwrap{border-radius:0}
 #app.wide #nowbar{display:none}
 #app.wide #side{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:240px;padding:8px;gap:6px;background:rgba(20,21,26,.82);z-index:6}
+#app.wide.camRight #side{right:auto;left:max(14px,env(safe-area-inset-left));bottom:auto;top:max(14px,env(safe-area-inset-top))}
 #app.wide #side .wideHide{display:none}
 #app.wide.nomini #side{display:none}
 </style>
@@ -192,6 +196,9 @@ small{color:var(--sub);font-size:13px}
     <h3>目線（見ているか）</h3>
     <p class="note">いちばん大事な指標です。顔の向きと黒目の向きを測り、その子がふだん画面を見ているときの向きからどれだけずれたかで判定します。基準は最初の数秒で自動で決まり、その後も直近の様子に合わせて少しずつ更新されます。うまく合わないときは、子どもが画面を見ている瞬間に右側の「いま画面を見ている」を押すと、その向きを基準に固定します。</p>
     <div class="acts"><button id="gazeAuto">目線の基準を自動に戻す</button></div>
+    <label>インカメラの位置 <select id="camSide"><option value="left">左側</option><option value="right">右側</option><option value="auto">自動（iPadの向きから判定）</option></select></label>
+    <p class="note" id="camSideNow"></p>
+    <p class="note">iPad Pro 11インチ（第1世代）を横にした前提です。インカメラは左右の短い辺の中央に来るので、動画をカメラ側に寄せて表示し、横方向の目線は画面の幅に合わせて広めに判定します。iPadを反対向きで使うときは「右側」か「自動」に切り替えてください。</p>
 
     <h3>次へ進む条件</h3>
     <label>合図 <select id="gesture"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
@@ -332,12 +339,13 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 15, voice: true, move: true }, S.settings);
+  maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 15, voice: true, move: true, camSide: 'left' }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
   { name: 'ララソング', channelId: 'UCVFOiy87nSrNgchbeDrtkFQ' },
 ];
+if (!S.camLeft) { S.settings.camSide = 'left'; S.camLeft = true; }
 if (!S.mealTuned) { if (S.settings.awaySec === 8) S.settings.awaySec = 15; S.mealTuned = true; }
 if (!S.noShorts) { for (const s of S.sources) delete s.loadedAt; S.noShorts = true; }
 if (!S.seeded) {
@@ -792,7 +800,10 @@ function onHands(r, t) {
 // 基準は「いま画面を見ている」ボタンで手動でも決められる
 let gazeHist = [], gazeRef = null, gazeRefManual = false;
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
-const TOL = { yaw: 0.22, pitch: 0.12, gh: 0.35, gv: 0.35 };
+// iPad Pro 11（第1世代）横向き：画面は約23cm×16cm、カメラは左右の短い辺の中央。
+// 椅子から約50〜60cm離れて見ると、画面の端から端までカメラから見て横に約0〜25°、縦に約±8°の範囲になる。
+// そのため横方向（顔と黒目の左右）は広め、縦方向は狭めに許容する
+const TOL = { yaw: 0.3, pitch: 0.12, gh: 0.5, gv: 0.32 };
 function attention(f, open) {
   if (open) { gazeHist.push(f); if (gazeHist.length > 600) gazeHist.shift(); }
   if (!gazeRefManual && gazeHist.length >= 30 && gazeHist.length % 15 === 0)
@@ -1131,11 +1142,21 @@ function renderList() {
     return `<div class="it"><div><b>${esc(v.title || v.id)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>${esc(info)}</small></div><button data-del="${esc(v.id)}">削除</button></div>`;
   }).join('') || '<p class="note">まだ動画がありません</p>';
 }
+// 横向きのとき、カメラ（もともと縦向きで上にある辺）が左右どちらに来ているか
+function cameraSide() {
+  if (S.settings.camSide !== 'auto') return S.settings.camSide;
+  const wo = window.orientation, t = screen.orientation?.type || '';
+  if (wo === 90 || t === 'landscape-primary') return 'left';
+  if (wo === -90 || t === 'landscape-secondary') return 'right';
+  return 'left';
+}
 function applySettings() {
-  const wide = S.settings.layout === 'wide';
+  const wide = S.settings.layout === 'wide', side = cameraSide();
+  $('app').classList.toggle('camRight', side === 'right');
+  if ($('camSideNow')) $('camSideNow').textContent = `いまの判定：カメラは${side === 'right' ? '右' : '左'}側`;
   $('app').classList.toggle('wide', wide);
   $('app').classList.toggle('nomini', !S.settings.mini);
-  $('hint').style.left = wide ? '50%' : '36%';
+  $('hint').style.left = wide ? '50%' : side === 'right' ? '64%' : '36%';
   $('layoutBtn').textContent = wide ? '⊟' : '⤢'; $('layoutBtn').appendChild(Object.assign(document.createElement('span'), { className: 'ring' }));
   requestAnimationFrame(drawSpark);
 }
@@ -1143,14 +1164,14 @@ const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('hold
 function openPanel() {
   for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).value = S.settings[k];
   for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice', 'move']) $(k).checked = S.settings[k];
-  for (const k of ['gesture', 'layout']) $(k).value = S.settings[k];
+  for (const k of ['gesture', 'layout', 'camSide']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
 }
 for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
 for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice', 'move']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
-for (const k of ['gesture', 'layout']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
+for (const k of ['gesture', 'layout', 'camSide']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'camSide' && !gazeRefManual) { gazeHist = []; gazeRef = null; } if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
 $('addBtn').onclick = async () => {
   const words = $('urls').value.split(/\s+/).filter(Boolean);
   let added = 0;
@@ -1227,6 +1248,9 @@ function longPress(el, ms, fn) {
 longPress($('gear'), 1200, openPanel);
 longPress($('layoutBtn'), 600, () => { S.settings.layout = S.settings.layout === 'wide' ? 'split' : 'wide'; $('layoutSel').value = S.settings.layout; save(); applySettings(); });
 
+const onRotate = () => { applySettings(); if (!gazeRefManual) { gazeHist = []; gazeRef = null; } };
+window.addEventListener('orientationchange', () => setTimeout(onRotate, 300));
+screen.orientation?.addEventListener?.('change', onRotate);
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && sessionOn) try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 });
