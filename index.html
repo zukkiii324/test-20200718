@@ -249,7 +249,8 @@ small{color:var(--sub);font-size:13px}
     <h3>選び方</h3>
     <label><span>いちばん短い動画：<b id="minMinVal"></b>分</span> <input type="range" id="minMin" min="1" max="10" step="0.5"></label>
     <label><span>いちばん長い動画：<b id="maxMinVal"></b>分</span> <input type="range" id="maxMin" min="2" max="30" step="0.5"></label>
-    <p class="note">カラオケ版・歌なし版（タイトルに「カラオケ」「オフボーカル」「インスト」などがあるもの）と、その日すでに見た動画は流しません。この範囲の動画だけを流し、その中でも3〜4分くらいの動画を少し優先します。動画の長さは裏で少しずつ調べています（<span id="durInfo"></span>）。</p>
+    <label>英語で歌っている動画を流さない <input type="checkbox" id="noEnglish"></label>
+    <p class="note">カラオケ版・歌なし版（タイトルに「カラオケ」「オフボーカル」「インスト」などがあるもの）、英語で歌っている版（タイトルに「英語」「English」などがあるもの、日本語がまったく無いもの）と、その日すでに見た動画は流しません。この範囲の動画だけを流し、その中でも3〜4分くらいの動画を少し優先します。動画の長さは裏で少しずつ調べています（<span id="durInfo"></span>）。</p>
     <label>新しい動画を試す割合 <input type="range" id="explore" min="0" max="0.6" step="0.05"></label>
 
     <h3>体の動き</h3>
@@ -357,7 +358,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-19 19:05';
+const APP_VERSION = '2026-12-19 19:10';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -381,7 +382,7 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  minMin: 2, maxMin: 6, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, fingerHand: 'right', awaySec: 15, voice: true, move: true, camSide: 'left', fingerOn: true, awayOn: true }, S.settings);
+  minMin: 2, maxMin: 6, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, fingerHand: 'right', awaySec: 15, voice: true, move: true, camSide: 'left', fingerOn: true, awayOn: true, noEnglish: true }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
@@ -431,7 +432,7 @@ const CATS = {
   'ダンス・体操': ['ダンス', 'たいそう', '体操', 'おどろう', 'おどり', '踊', 'ジャンプ'],
   '手あそび': ['手あそび', '手遊び', 'てあそび', 'ゆびあそび', '指あそび'],
   '生活のうた': ['はみがき', '歯みがき', 'おふろ', 'トイレ', 'おきがえ', 'あいさつ', 'いただきます', 'おかたづけ'],
-  '知育': ['かず', '数字', 'いろ', '色', 'かたち', 'ABC', 'アルファベット', 'ひらがな', 'あいうえお', '英語', 'えいご', '知育'],
+  '知育': ['かず', '数字', 'いろ', '色', 'かたち', 'ABC', 'アルファベット', 'ひらがな', 'あいうえお', '知育'],
   '季節・行事': ['クリスマス', 'サンタ', 'ハロウィン', 'お正月', 'おしょうがつ', '節分', 'ひなまつり', 'こどもの日', '七夕', '夏', '冬', '春', '秋', 'ゆき', '雪'],
   '童謡・メドレー': ['童謡', 'どうよう', 'メドレー', '連続再生', 'まとめ'],
   'ねんね': ['子守唄', 'こもりうた', '寝かしつけ', 'ねんね', 'おやすみ', 'オルゴール'],
@@ -462,7 +463,10 @@ function ownScore(id) {
 }
 // カラオケ・歌なし版は流さない
 const KARAOKE = /カラオケ|からおけ|karaoke|オフボーカル|off\s?vocal|インスト|instrumental|歌なし|うたなし|ボーカルなし|ガイドメロディ|伴奏/i;
-const isKaraoke = v => !!(v.title && KARAOKE.test(v.title));
+const isKaraoke = v => !!(v.title && (KARAOKE.test(v.title) || (S.settings.noEnglish && isEnglish(v.title))));
+// 英語で歌っている版（タイトルに「英語」「English」など、または日本語の文字がまったく無いもの）
+const ENGLISH = /英語|えいご|エイゴ|english|\beng\.?\s?ver|in\s+english/i;
+const isEnglish = t => ENGLISH.test(t) || !/[\u3040-\u30ff\u4e00-\u9fff]/.test(t);
 const lenOk = v => !v.dur || (v.dur >= S.settings.minMin * 60 && v.dur <= S.settings.maxMin * 60);
 const usable = () => S.items.filter(v => !v.out && !v.removed && lenOk(v) && !isKaraoke(v));
 // 3〜4分（3.5分前後）に近いほど少しだけ加点
@@ -1285,14 +1289,14 @@ function applySettings() {
 const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('minMinVal').textContent = S.settings.minMin; const known = S.items.filter(v => v.dur).length; $('durInfo').textContent = `${known} / ${S.items.filter(v => !v.removed).length}本の長さが分かっています`; $('holdSecVal').textContent = S.settings.holdSec; $('lagSecVal').textContent = S.settings.lagSec; $('awaySecVal').textContent = S.settings.awaySec ? S.settings.awaySec + '秒' : 'オフ'; };
 function openPanel() {
   for (const k of ['explore', 'sens', 'minMin', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).value = S.settings[k];
-  for (const k of ['overlay', 'full', 'mini', 'record', 'move', 'fingerOn', 'awayOn']) $(k).checked = S.settings[k];
+  for (const k of ['overlay', 'full', 'mini', 'record', 'move', 'fingerOn', 'awayOn', 'noEnglish']) $(k).checked = S.settings[k];
   for (const k of ['gesture', 'layout', 'camSide', 'fingerHand']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
 }
 for (const k of ['explore', 'sens', 'minMin', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
-for (const k of ['overlay', 'full', 'mini', 'record', 'move', 'fingerOn', 'awayOn']) $(k).onchange = () => { S.settings[k] = $(k).checked; syncToggles(); if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
+for (const k of ['overlay', 'full', 'mini', 'record', 'move', 'fingerOn', 'awayOn', 'noEnglish']) $(k).onchange = () => { S.settings[k] = $(k).checked; syncToggles(); if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
 for (const k of ['gesture', 'layout', 'camSide', 'fingerHand']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'camSide' && !gazeRefManual) { gazeHist = []; gazeRef = null; } if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
 $('addBtn').onclick = async () => {
   const words = $('urls').value.split(/\s+/).filter(Boolean);
