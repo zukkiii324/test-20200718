@@ -201,6 +201,8 @@ small{color:var(--sub);font-size:13px}
 
     <h3>次へ進む条件</h3>
     <label>合図 <select id="gesture"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
+    <label>どちらの手の指で進むか <select id="fingerHand"><option value="right">右手だけ</option><option value="left">左手だけ</option><option value="any">どちらでも</option></select></label>
+    <p class="note">右側の「手」の行に、いま見えている手が右手か左手かが出ます。逆に判定されているようなら「左手だけ」を選んでください。</p>
     <label><span>指を立ててから進むまで：<b id="holdSecVal"></b>秒</span> <input type="range" id="holdSec" min="0.3" max="2.5" step="0.1"></label>
     <label><span>次へ進んだあと反応しない時間：<b id="lagSecVal"></b>秒</span> <input type="range" id="lagSec" min="2" max="20" step="1"></label>
     <p class="note">指で次へ進んだあとは、指をいったん下ろすまで（1秒）反応しません。そのうえで、ここで決めた秒数も待ちます。</p>
@@ -335,7 +337,7 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  maxMin: 15, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, awaySec: 15, voice: true, move: true, camSide: 'left' }, S.settings);
+  maxMin: 15, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, fingerHand: 'right', awaySec: 15, voice: true, move: true, camSide: 'left' }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
@@ -747,7 +749,7 @@ function loop() {
 const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let wag = [], lastSeen = 0, lastFire = 0, holdStart = null, awayStart = null, videoStartAt = 0;
 // 食事中の「つかむ・口に運ぶ」を拾わないよう、きちんと人差し指だけを上に立てたときだけにする
-let mouthPos = null;
+let mouthPos = null, lastSides = [];
 function pointingTip(L) {
   const w = L[0], size = D(w, L[5]);
   if (size < 0.02) return null;
@@ -769,10 +771,21 @@ function fire(label, kind) {
   advance(kind);
 }
 function onHands(r, t) {
-  const all = r.landmarks || [];
+  const hd = r.handedness || r.handednesses || [];
+  // 右手か左手か：解析の判定は「左右反転した自撮り映像」が前提なので、反転していないカメラ映像では左右を入れ替える。
+  // 判定に自信がないときは、顔より画面の左側にある手を右手とみなす（カメラから見ると子どもの右手は左側に映る）
+  const sideOf = (L, i) => {
+    const c = hd[i]?.[0];
+    let s = c ? (c.categoryName === 'Left' ? 'right' : 'left') : null;
+    if ((!c || c.score < 0.7) && childFace) s = L[0].x < childFace.x ? 'right' : 'left';
+    return s;
+  };
+  const all = (r.landmarks || []).map((L, i) => ({ L, side: sideOf(L, i) }));
   // 子どもの顔が見えていれば、その近くの手だけ。ほかの人だけが映っているときは手を数えない
-  lastHands = childFace ? all.filter(L => D(L[0], childFace) < childFace.w * 3.5) : otherFaces.length ? [] : all;
-  pointIdx = lastHands.findIndex(L => pointingTip(L));
+  const near = childFace ? all.filter(x => D(x.L[0], childFace) < childFace.w * 3.5) : otherFaces.length ? [] : all;
+  lastHands = near.map(x => x.L); lastSides = near.map(x => x.side);
+  const want = S.settings.fingerHand;
+  pointIdx = near.findIndex(x => (want === 'any' || x.side === want) && pointingTip(x.L));
   const p = pointIdx >= 0 ? pointingTip(lastHands[pointIdx]) : null;
   if (p) { wag.push({ t, ...p }); lastSeen = t; }
   wag = wag.filter(s => t - s.t < 1.5);
@@ -784,7 +797,7 @@ function onHands(r, t) {
     if (!p) holdStart = null; else if (holdStart == null) holdStart = t;
     const held = holdStart == null ? 0 : t - holdStart;
     const wait = Math.max(0, S.settings.lagSec - (t - lastFire));
-    $('handState').textContent = needRelease ? '☝️ 指を下ろすまで待機中' : wait > 0 && lastFire ? `お休み中（あと${Math.ceil(wait)}秒）` : p ? `☝️ ${Math.min(held, S.settings.holdSec).toFixed(1)} / ${S.settings.holdSec}秒` : lastHands.length ? '✋ 手あり' : '—';
+    $('handState').textContent = needRelease ? '☝️ 指を下ろすまで待機中' : wait > 0 && lastFire ? `お休み中（あと${Math.ceil(wait)}秒）` : p ? `☝️${lastSides[pointIdx] === 'left' ? '左手' : '右手'} ${Math.min(held, S.settings.holdSec).toFixed(1)} / ${S.settings.holdSec}秒` : lastHands.length ? '✋ ' + lastSides.map(s => s === 'right' ? '右手' : s === 'left' ? '左手' : '手').join('・') : '—';
     if (ready && p && held >= S.settings.holdSec) fire('☝️ つぎへ', 'finger');
     return;
   }
@@ -1169,14 +1182,14 @@ const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('hold
 function openPanel() {
   for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).value = S.settings[k];
   for (const k of ['overlay', 'full', 'mini', 'record', 'move']) $(k).checked = S.settings[k];
-  for (const k of ['gesture', 'layout', 'camSide']) $(k).value = S.settings[k];
+  for (const k of ['gesture', 'layout', 'camSide', 'fingerHand']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
 }
 for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
 for (const k of ['overlay', 'full', 'mini', 'record', 'move']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
-for (const k of ['gesture', 'layout', 'camSide']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'camSide' && !gazeRefManual) { gazeHist = []; gazeRef = null; } if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
+for (const k of ['gesture', 'layout', 'camSide', 'fingerHand']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'camSide' && !gazeRefManual) { gazeHist = []; gazeRef = null; } if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
 $('addBtn').onclick = async () => {
   const words = $('urls').value.split(/\s+/).filter(Boolean);
   let added = 0;
