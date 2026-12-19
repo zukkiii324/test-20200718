@@ -123,6 +123,9 @@ small{color:var(--sub);font-size:13px}
 #start .opts label{display:flex;gap:8px;align-items:center;min-height:44px}
 #start input[type=checkbox]{width:24px;height:24px}
 #start select{min-height:44px;background:#1c1e24;border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.links{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:16px}
+.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;background:#30333a;color:var(--ink);text-decoration:none}
+.links small{width:100%}
 .load{margin:22px auto 0;width:min(460px,100%);text-align:start}
 .load .top{display:flex;align-items:center;gap:12px}
 .spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:sp .8s linear infinite;flex:none}
@@ -149,6 +152,11 @@ small{color:var(--sub);font-size:13px}
       <button id="startBtn" class="pri">はじめる</button>
       <button id="reportBtn1">視聴の分析</button>
       <button id="openSettings1">動画と設定</button>
+    </div>
+    <div class="links">
+      <button id="updateBtn">最新版に更新</button>
+      <a href="https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html" target="_blank" rel="noopener">Safariで開く</a>
+      <small id="ver"></small>
     </div>
     <div class="load" id="load">
       <div class="top"><div class="spin"></div><div class="txt" id="loadTxt">準備しています…</div><div class="pct" id="loadPct">0%</div></div>
@@ -233,6 +241,10 @@ small{color:var(--sub);font-size:13px}
     <h3 id="listTitle">動画</h3>
     <div class="lst" id="list"></div>
 
+    <h3>アプリの更新</h3>
+    <div class="acts"><button id="updateBtn2">最新版に更新</button><a href="https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;background:#30333a;color:var(--ink);text-decoration:none">Safariで開く</a></div>
+    <p class="note">ホーム画面から開いていて古いままのときは「最新版に更新」を押してください。記録や設定は消えません。</p>
+
     <h3>記録</h3>
     <div class="acts">
       <button id="stopBtn" class="pri">記録を終了する</button>
@@ -315,6 +327,8 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
+const APP_VERSION = '2026-12-19 13:25';
+const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
@@ -1271,6 +1285,11 @@ screen.orientation?.addEventListener?.('change', onRotate);
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && sessionOn) try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 });
+
+// 最新版に更新：キャッシュを避けるため、URLに時刻を付けて開き直す（同じ場所なので記録や設定は残る）
+const update = () => { if (sessionOn) stopSession(); location.replace(APP_URL + '?v=' + Date.now()); };
+$('updateBtn').onclick = update; $('updateBtn2').onclick = update;
+$('ver').textContent = `バージョン ${APP_VERSION}`;
 
 // 起動したらすぐ、解析モデルとチャンネルの読み込みを裏で始める
 $('recChk').checked = S.settings.record; $('layoutSel').value = S.settings.layout;
