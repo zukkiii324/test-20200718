@@ -339,7 +339,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-19 13:30';
+const APP_VERSION = '2026-12-19 13:35';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -503,12 +503,14 @@ let player, playerReady = false, curId = null, stallTimer = null, sessionOn = fa
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('player', {
     width: '100%', height: '100%',
-    playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 },
+    playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, cc_load_policy: 0, cc_lang_pref: 'none' },
     events: {
       onReady: () => { playerReady = true; setLoad('player', 1); prepLists(); },
       onStateChange: e => {
         if (e.data === 1) {
           $('hint').style.display = 'none'; clearTimeout(stallTimer);
+          // YouTubeの字幕を切る（動画そのものに焼き込まれた文字は消せない）
+          try { player.unloadModule?.('captions'); player.unloadModule?.('cc'); player.setOption?.('captions', 'track', {}); } catch (err) {}
           const d = player.getVideoData?.(), item = itemOf(curId);
           if (item && d?.title && item.title !== d.title) { item.title = d.title; save(); renderNow(); }
           // 長すぎるまとめ動画や1分未満の動画は候補から外して次へ（減点はしない）
