@@ -202,7 +202,7 @@ small{color:var(--sub);font-size:13px}
 
     <h3>次へ進む条件</h3>
     <label>合図 <select id="gesture"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
-    <label><span>指を立ててから進むまで：<b id="holdSecVal"></b>秒</span> <input type="range" id="holdSec" min="0.2" max="1.5" step="0.1"></label>
+    <label><span>指を立ててから進むまで：<b id="holdSecVal"></b>秒</span> <input type="range" id="holdSec" min="0.3" max="2.5" step="0.1"></label>
     <label><span>ふりふりの感度</span> <input type="range" id="sens" min="0.15" max="0.6" step="0.05"></label>
     <label><span>見ていない時間がこれを超えたら次へ：<b id="awaySecVal"></b></span> <input type="range" id="awaySec" min="0" max="30" step="1"></label>
     <p class="note">食事中は食べさせてもらうときに横を向くので、少し長め（15秒）にしています。どちらで次へ進んだときも、その動画は「あまり好きではない」として学習します。</p>
@@ -339,12 +339,13 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 15, voice: true, move: true, camSide: 'left' }, S.settings);
+  maxMin: 15, full: true, gesture: 'hold', holdSec: 1.0, awaySec: 15, voice: true, move: true, camSide: 'left' }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
   { name: 'ララソング', channelId: 'UCVFOiy87nSrNgchbeDrtkFQ' },
 ];
+if (!S.fingerTuned) { if (S.settings.holdSec <= 0.6) S.settings.holdSec = 1.0; S.fingerTuned = true; }
 if (!S.camLeft) { S.settings.camSide = 'left'; S.camLeft = true; }
 if (!S.mealTuned) { if (S.settings.awaySec === 8) S.settings.awaySec = 15; S.mealTuned = true; }
 if (!S.noShorts) { for (const s of S.sources) delete s.loadedAt; S.noShorts = true; }
@@ -750,12 +751,17 @@ function loop() {
 // ☝️検知：人差し指だけを立てた手
 const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let wag = [], lastSeen = 0, lastFire = 0, holdStart = null, awayStart = null, videoStartAt = 0;
+// 食事中の「つかむ・口に運ぶ」を拾わないよう、きちんと人差し指だけを上に立てたときだけにする
+let mouthPos = null;
 function pointingTip(L) {
   const w = L[0], size = D(w, L[5]);
   if (size < 0.02) return null;
-  const extended = D(w, L[8]) > D(w, L[6]) * 1.15 && D(L[5], L[8]) > size * 0.55;
-  const curled = [[12, 10], [16, 14], [20, 18]].filter(([tip, pip]) => D(w, L[tip]) < D(w, L[pip]) * 1.1).length;
-  if (!extended || curled < 2 || L[8].y > L[5].y) return null; // 指先が付け根より上（画像のyは下向き）
+  const straight = D(L[5], L[8]) > (D(L[5], L[6]) + D(L[6], L[7]) + D(L[7], L[8])) * 0.9; // 人差し指がまっすぐ
+  const extended = straight && D(w, L[8]) > D(w, L[6]) * 1.25 && D(L[5], L[8]) > size * 0.7;
+  const curled = [[12, 10], [16, 14], [20, 18]].filter(([tip, pip]) => D(w, L[tip]) < D(w, L[pip]) * 1.05).length;
+  const up = L[5].y - L[8].y > size * 0.5; // 指先が付け根よりはっきり上（画像のyは下向き）
+  if (!extended || curled < 3 || !up) return null;
+  if (mouthPos && childFace && D(L[8], mouthPos) < childFace.w * 0.6) return null; // 口元の手（食べている）は除く
   return { x: L[8].x, size };
 }
 function fire(label, kind) {
@@ -774,7 +780,7 @@ function onHands(r, t) {
   wag = wag.filter(s => t - s.t < 1.5);
   if (t - lastSeen > 0.4) wag = [];
   const g = S.settings.gesture, playing = player?.getPlayerState?.() === 1;
-  const ready = playing && t - lastFire > 3 && t - videoStartAt > 2;
+  const ready = playing && t - lastFire > 4 && t - videoStartAt > 5;
   if (g === 'hold') {
     if (!p) holdStart = null; else if (holdStart == null) holdStart = t;
     const held = holdStart == null ? 0 : t - holdStart;
@@ -847,7 +853,7 @@ function onFace(r) {
   otherFaces = faces.filter(f => f !== pick).map(f => f.L);
   setFaceState();
   const L = pick?.L, B = pick?.B;
-  lastFace = L || null;
+  lastFace = L || null; mouthPos = L ? L[13] : null;
   let smile = 0, att = 0;
   if (L && B) {
     const g = n => B.find(c => c.categoryName === n)?.score || 0;
