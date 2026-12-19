@@ -29,6 +29,11 @@ small{color:var(--sub);font-size:13px}
 #left{display:flex;flex-direction:column;gap:8px}
 #pwrap{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;background:#000}
 #player,#pwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+/* 指の認識リング：動画の右下（画面いっぱいのときは右下にカメラの小窓があるので右上） */
+#ring{position:absolute;right:16px;bottom:16px;width:88px;height:88px;z-index:3;pointer-events:none;opacity:0;transform:scale(.85);transition:opacity .15s,transform .15s}
+#ring.on{opacity:1;transform:scale(1)}
+#ring.full #ringArc{stroke:#5fd08a}
+#app.wide #ring{bottom:auto;top:max(16px,env(safe-area-inset-top))}
 #nowbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
 #nowTitle{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #prog{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -47,7 +52,14 @@ small{color:var(--sub);font-size:13px}
 </style>
 <main id="app">
   <section id="left">
-    <div id="pwrap"><div id="player"></div></div>
+    <div id="pwrap"><div id="player"></div>
+      <svg id="ring" viewBox="0 0 60 60" aria-hidden="true">
+        <circle cx="30" cy="30" r="27" fill="rgba(0,0,0,.55)"/>
+        <circle cx="30" cy="30" r="21" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="5"/>
+        <circle id="ringArc" cx="30" cy="30" r="21" fill="none" stroke="#ffb547" stroke-width="5" stroke-linecap="round" stroke-dasharray="131.9" stroke-dashoffset="131.9" transform="rotate(-90 30 30)"/>
+        <text x="30" y="37" text-anchor="middle" font-size="19" fill="#fff">☝</text>
+      </svg>
+    </div>
     <div id="nowbar">
       <div id="nowTitle">—</div>
       <small id="nowStats"></small>
@@ -327,7 +339,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-19 13:25';
+const APP_VERSION = '2026-12-19 13:30';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -775,6 +787,16 @@ function pointingTip(L) {
   if (mouthPos && childFace && D(L[8], mouthPos) < childFace.w * 0.6) return null; // 口元の手（食べている）は除く
   return { x: L[8].x, size };
 }
+const ringArc = $('ringArc');
+let ringHide = null;
+function setRing(v, full) {
+  v = clamp(v);
+  if (v > 0) { clearTimeout(ringHide); $('ring').classList.add('on'); }
+  $('ring').classList.toggle('full', !!full);
+  ringArc.setAttribute('stroke-dashoffset', (131.9 * (1 - v)).toFixed(1));
+  if (full) ringHide = setTimeout(() => { $('ring').classList.remove('on', 'full'); ringArc.setAttribute('stroke-dashoffset', '131.9'); }, 700);
+  else if (v === 0) $('ring').classList.remove('on');
+}
 // 次へ進んだあとは、指をいったん下ろすまで（1秒）＋決めた秒数は反応しない
 let needRelease = false, releaseStart = null;
 function fire(label, kind) {
@@ -812,7 +834,8 @@ function onHands(r, t) {
     const held = holdStart == null ? 0 : t - holdStart;
     const wait = Math.max(0, S.settings.lagSec - (t - lastFire));
     $('handState').textContent = needRelease ? '☝️ 指を下ろすまで待機中' : wait > 0 && lastFire ? `お休み中（あと${Math.ceil(wait)}秒）` : p ? `☝️${lastSides[pointIdx] === 'left' ? '左手' : '右手'} ${Math.min(held, S.settings.holdSec).toFixed(1)} / ${S.settings.holdSec}秒` : lastHands.length ? '✋ ' + lastSides.map(s => s === 'right' ? '右手' : s === 'left' ? '左手' : '手').join('・') : '—';
-    if (ready && p && held >= S.settings.holdSec) fire('☝️ つぎへ', 'finger');
+    setRing(ready && p ? held / S.settings.holdSec : 0);
+    if (ready && p && held >= S.settings.holdSec) { setRing(1, true); fire('☝️ つぎへ', 'finger'); }
     return;
   }
   $('handState').textContent = g === 'off' ? '（合図はオフ）' : p ? `☝️ 検知（${wag.length}）` : lastHands.length ? '✋ 手あり' : '—';
