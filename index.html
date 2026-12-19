@@ -1287,7 +1287,10 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // 最新版に更新：キャッシュを避けるため、URLに時刻を付けて開き直す（同じ場所なので記録や設定は残る）
-const update = () => { if (sessionOn) stopSession(); location.replace(APP_URL + '?v=' + Date.now()); };
+const update = () => {
+  if (sessionOn || videoBlob) { $('updateBtn2').textContent = '記録を終了・保存してから押してください'; if (!sessionOn) location.replace(APP_URL + '?v=' + Date.now()); return; }
+  location.replace(APP_URL + '?v=' + Date.now());
+};
 $('updateBtn').onclick = update; $('updateBtn2').onclick = update;
 $('ver').textContent = `バージョン ${APP_VERSION}`;
 
