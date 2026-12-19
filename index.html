@@ -61,9 +61,11 @@ small{color:var(--sub);font-size:13px}
 .m{display:grid;grid-template-columns:4.5em minmax(0,1fr) 2.6em;gap:8px;align-items:center;font-size:13px}
 .m .bar{height:9px;border-radius:5px;background:var(--line);overflow:hidden}
 .m .bar i{display:block;height:100%;width:0;transition:width .15s}
-#smileBar{background:var(--good)}#attBar{background:var(--blue)}
+#smileBar{background:var(--good)}#attBar{background:var(--blue)}#voiceBar{background:#c99bff}
 .m b{text-align:end;font-variant-numeric:tabular-nums}
-#handRow b{grid-column:2/4;text-align:start;font-weight:600}
+#handRow b,#faceRow b{grid-column:2/4;text-align:start;font-weight:600}
+#faceRow b{font-weight:400;color:var(--sub)}
+#camWrap{cursor:pointer}
 #sparkBox{flex:1;display:flex;flex-direction:column;min-height:70px}
 #spark{flex:1;width:100%;min-height:50px}
 #nextList{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
@@ -78,8 +80,10 @@ small{color:var(--sub);font-size:13px}
     </div>
     <div class="meters">
       <div class="m"><span>笑顔</span><div class="bar"><i id="smileBar"></i></div><b id="smileVal">0</b></div>
+      <div class="m"><span>声</span><div class="bar"><i id="voiceBar"></i></div><b id="voiceVal">—</b></div>
       <div class="m wideHide"><span>見ている</span><div class="bar"><i id="attBar"></i></div><b id="attVal">0</b></div>
       <div class="m" id="handRow"><span>手</span><b id="handState">—</b></div>
+      <div class="m" id="faceRow"><span>顔</span><b id="faceState">—</b></div>
     </div>
     <div id="sparkBox" class="wideHide"><small>この動画での笑顔の推移</small><canvas id="spark"></canvas></div>
     <div class="wideHide"><small>次の候補（反応が良さそうな順）</small><ol id="nextList"></ol></div>
@@ -180,6 +184,9 @@ small{color:var(--sub);font-size:13px}
     <label>はじめるときに全画面にする <input type="checkbox" id="full"></label>
     <div class="acts"><button id="fullNow">今すぐ全画面にする</button></div>
     <p class="note">記録中は左下の ⤢ を少し長押しすると、表示をすぐ切り替えられます。</p>
+    <h3>追いかける顔</h3>
+    <p class="note">親と一緒に映っても、子どもの顔だけを解析します。最初は一番小さい顔を子どもとみなし、その顔を位置で追いかけます。違う顔を追っていたら、カメラの映像で子どもの顔をタップしてください。☝️の合図も、子どもの顔の近くにある手だけを数えます。</p>
+    <div class="acts"><button id="unlockFace">追いかける顔をリセット</button></div>
 
     <h3>次へ進む条件</h3>
     <label>合図 <select id="gesture"><option value="hold">☝️ 指を立てたらすぐ</option><option value="wag">☝️ 左右にふりふり</option><option value="off">使わない</option></select></label>
@@ -191,6 +198,10 @@ small{color:var(--sub);font-size:13px}
     <h3>選び方</h3>
     <label><span>この長さを超える動画は流さない：<b id="maxMinVal"></b>分</span> <input type="range" id="maxMin" min="5" max="60" step="5"></label>
     <label>新しい動画を試す割合 <input type="range" id="explore" min="0" max="0.6" step="0.05"></label>
+
+    <h3>声</h3>
+    <label>声もリアクションとして使う <input type="checkbox" id="voice"></label>
+    <p class="note">マイクの音の大きさだけをiPadの中で測り、子どもが声を出していた量と「声を出して笑った」回数を学習と分析に使います。音そのものは保存も送信もしません。動画の音はiPadのエコー除去でなるべく消してから測りますが、大きな音の場面では声と間違えることがあります。マイクを使うと、iPadによってはYouTubeの音量が少し下がります。</p>
 
     <h3>録画</h3>
     <label>顔の映像を録画する <input type="checkbox" id="record"></label>
@@ -224,7 +235,7 @@ small{color:var(--sub);font-size:13px}
 #report .wrap{max-width:1100px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 40px max(20px,env(safe-area-inset-left))}
 #report header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 #report h2{font-size:32px;line-height:1.1;margin:0;flex:1}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--panel);border-radius:14px;padding:12px 14px}
 .kpi b{display:block;font-size:30px;line-height:1.15;font-variant-numeric:tabular-nums}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -305,7 +316,7 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 8 }, S.settings);
+  maxMin: 15, full: true, gesture: 'hold', holdSec: 0.6, awaySec: 8, voice: true }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
@@ -367,12 +378,16 @@ function tagsOf(title) {
 }
 
 // ---------- 反応スコアとおすすめ ----------
-// 再生済み：笑顔55%・見ている25%・最後まで20%、すぐ次へは減点
+// 再生済み：笑顔・見ている・声・最後まで見たか、すぐ次へは減点
 // 未再生：同じチャンネルの平均40% ＋ 同じ内容の平均60%（内容が分からなければチャンネルだけ）
 const played = id => { const s = S.stats[id]; return !!(s && s.plays && s.samples >= 20); };
 function ownScore(id) {
-  const s = S.stats[id], n = s.plays;
-  return 0.55 * (s.smileSum / s.samples) + 0.25 * (s.attSum / s.samples) + 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
+  const s = S.stats[id], n = s.plays, sm = s.smileSum / s.samples, at = s.attSum / s.samples;
+  const base = 0.2 * (s.completions / n) - 0.35 * (s.earlySkips / n);
+  if (!s.voiceN) return 0.55 * sm + 0.25 * at + base;
+  // 声の記録がある動画：笑顔45%・見ている20%・声15%（声を出して笑った場面は加点）
+  const vo = s.voiceSum / s.voiceN, lg = Math.min(1, (s.laughs || 0) / n / 3);
+  return 0.45 * sm + 0.2 * at + 0.15 * Math.min(1, vo * 2) + 0.1 * lg + base;
 }
 const usable = () => S.items.filter(v => !v.out && !v.removed);
 function makeCtx() {
@@ -520,7 +535,7 @@ function advance(reason) {
   curId = next.id; curSmiles = []; videoStartAt = performance.now() / 1000; holdStart = null; awayStart = null;
   recent = [...recent, curId].slice(-10);
   st(curId).plays++; save();
-  view = { d: dayKey(new Date()), ts: Date.now(), id: curId, src: next.src, sec: 0, sm: 0, at: 0, n: 0, c: [], w: 0, wn: 0, wt: 0, end: '' };
+  view = { d: dayKey(new Date()), ts: Date.now(), id: curId, src: next.src, sec: 0, sm: 0, at: 0, n: 0, c: [], w: 0, wn: 0, wt: 0, vo: 0, vn: 0, lg: 0, end: '' };
   player.loadVideoById(curId);
   renderNow(); drawSpark();
   clearTimeout(stallTimer);
@@ -539,7 +554,7 @@ function finishVideo(id, reason) {
     const v = view; view = null;
     if (v.sec >= 3) {
       V.push({ d: v.d, ts: v.ts, id: v.id, src: v.src, title: titleOf(v.id), sec: v.sec,
-        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, c: v.c, end: reason, frac: +frac.toFixed(2) });
+        sm: v.n ? +(v.sm / v.n).toFixed(3) : 0, at: v.n ? +(v.at / v.n).toFixed(3) : 0, vo: v.vn ? +(v.vo / v.vn).toFixed(3) : null, lg: v.lg, c: v.c, end: reason, frac: +frac.toFixed(2) });
       saveViews();
     }
   }
@@ -561,13 +576,51 @@ const now = () => (performance.now() - t0) / 1000;
 
 async function openCamera(withAudio) {
   const video = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
-  try { return await navigator.mediaDevices.getUserMedia({ video, audio: withAudio }); }
+  // エコー除去をオンにして、iPadから出ている動画の音をなるべく消す
+  const audio = withAudio ? { echoCancellation: true, noiseSuppression: true, autoGainControl: false } : false;
+  try { return await navigator.mediaDevices.getUserMedia({ video, audio }); }
   catch (e) { if (withAudio) return await navigator.mediaDevices.getUserMedia({ video, audio: false }); throw e; }
+}
+
+// ---------- 声の大きさ（音は保存しない） ----------
+let actx = null, analyser = null, fbuf = null, floorDb = -60, voiceNow = 0, voiceOn = false, lastVoiceT = 0, lastLaugh = 0;
+function startVoice() {
+  voiceOn = false;
+  const tr = stream.getAudioTracks();
+  if (!S.settings.voice || !tr.length || !actx) { $('voiceVal').textContent = '—'; return; }
+  try {
+    actx.resume?.();
+    const srcNode = actx.createMediaStreamSource(new MediaStream(tr));
+    analyser = actx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.3;
+    srcNode.connect(analyser);
+    fbuf = new Float32Array(analyser.frequencyBinCount); floorDb = -60; voiceOn = true;
+  } catch (e) { voiceOn = false; }
+}
+function voiceTick(tt) {
+  if (!voiceOn || tt - lastVoiceT < 0.1) return;
+  lastVoiceT = tt;
+  analyser.getFloatFrequencyData(fbuf);
+  const hz = actx.sampleRate / 2 / fbuf.length, a = Math.floor(300 / hz), b = Math.ceil(3000 / hz);
+  let e = 0; for (let i = a; i < b; i++) e += 10 ** (fbuf[i] / 10);
+  const db = 10 * Math.log10(e / (b - a) + 1e-12);
+  // 周りの音の大きさ（床）をゆっくり追いかけ、それより大きい分を「声」とみなす
+  if (db < floorDb) floorDb = db; else floorDb += (db - floorDb) * 0.004;
+  voiceNow = clamp((db - floorDb - 10) / 15);
+  $('voiceBar').style.width = (voiceNow * 100) + '%'; $('voiceVal').textContent = Math.round(voiceNow * 100);
+  if (!curId || player.getPlayerState?.() !== 1) return;
+  const s = st(curId);
+  s.voiceSum = (s.voiceSum || 0) + voiceNow; s.voiceN = (s.voiceN || 0) + 1;
+  if (view) { view.vo += voiceNow; view.vn++; }
+  // 笑顔と声が同時に大きい＝声を出して笑った（2秒に1回まで数える）
+  if (smileNow > 0.55 && voiceNow > 0.4 && tt - lastLaugh > 2) {
+    lastLaugh = tt; s.laughs = (s.laughs || 0) + 1; if (view) view.lg++;
+  }
 }
 function startRecording() {
   mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
     .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-  rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4e6 } : undefined);
+  const recStream = S.settings.mic ? stream : new MediaStream(stream.getVideoTracks());
+  rec = new MediaRecorder(recStream, mime ? { mimeType: mime, videoBitsPerSecond: 4e6 } : undefined);
   chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   rec.start(1000);
@@ -609,7 +662,7 @@ function prepVision() {
     setLoad(null, 0, '解析の準備をしています…', 'はじめてのときは少し時間がかかります');
     const make = async delegate => {
       hand = await mp.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: handBuf, delegate }, runningMode: 'VIDEO', numHands: 2 });
-      face = await mp.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: faceBuf, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
+      face = await mp.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: faceBuf, delegate }, runningMode: 'VIDEO', numFaces: 3, outputFaceBlendshapes: true });
     };
     try { await make('GPU'); } catch (e) { await make('CPU'); }
     setLoad('lib', 1, '準備ができました', '');
@@ -621,6 +674,7 @@ function prepVision() {
 function loop() {
   if (!sessionOn) return;
   const t = performance.now();
+  voiceTick(t / 1000);
   if (cam.readyState >= 2 && t - lastRun > 33) {
     lastRun = t; tick++;
     try {
@@ -650,7 +704,9 @@ function fire(label, kind) {
   advance(kind);
 }
 function onHands(r, t) {
-  lastHands = r.landmarks || [];
+  const all = r.landmarks || [];
+  // 子どもの顔が見えていれば、その近くの手だけ。ほかの人だけが映っているときは手を数えない
+  lastHands = childFace ? all.filter(L => D(L[0], childFace) < childFace.w * 3.5) : otherFaces.length ? [] : all;
   pointIdx = lastHands.findIndex(L => pointingTip(L));
   const p = pointIdx >= 0 ? pointingTip(lastHands[pointIdx]) : null;
   if (p) { wag.push({ t, ...p }); lastSeen = t; }
@@ -678,10 +734,37 @@ function onHands(r, t) {
   if (rev >= 2) { wag = []; fire('☝️ つぎへ', 'wag'); }
 }
 
+// 子どもの顔だけを追う：一度決めた顔を位置で追いかける（最初は一番小さい顔＝子ども、タップで変更）
+let lock = null, childFace = null, otherFaces = [];
+const faceInfo = L => ({ x: L[1].x, y: L[1].y, w: Math.abs(L[454].x - L[234].x) || 0.1 });
+function pickChild(faces) {
+  if (!faces.length) return null;
+  const tnow = performance.now() / 1000;
+  if (lock) {
+    let best = null, bd = 1e9;
+    for (const f of faces) { const d = Math.hypot(f.info.x - lock.x, f.info.y - lock.y); if (d < bd) { bd = d; best = f; } }
+    // 見失っている時間が長いほど、探す範囲を少しずつ広げる
+    const lim = Math.max(0.12, lock.w * 1.5) + Math.min(0.3, (tnow - lock.seen) * 0.05);
+    if (bd > lim && !(faces.length === 1 && !lock.manual && tnow - lock.seen > 3)) return null;
+    return best;
+  }
+  return faces.reduce((a, b) => b.info.w < a.info.w ? b : a);
+}
+function setFaceState() {
+  const n = otherFaces.length + (childFace ? 1 : 0);
+  $('faceState').textContent = !n ? '映っていない' : childFace ? `子ども${lock?.manual ? '（タップで固定中）' : ''}${otherFaces.length ? `・ほか${otherFaces.length}人` : ''}` : `子どもが見つからない・ほか${otherFaces.length}人`;
+}
+
 // 表情：笑顔はブレンドシェイプ、見ているかは鼻と両頬の位置で顔の向きを推定
 let lastSample = 0;
 function onFace(r) {
-  const L = r.faceLandmarks?.[0], B = r.faceBlendshapes?.[0]?.categories;
+  const faces = (r.faceLandmarks || []).map((L, i) => ({ L, B: r.faceBlendshapes?.[i]?.categories, info: faceInfo(L) }));
+  const pick = pickChild(faces);
+  if (pick) { lock = { ...pick.info, seen: performance.now() / 1000, manual: lock?.manual || false }; }
+  childFace = pick ? pick.info : null;
+  otherFaces = faces.filter(f => f !== pick).map(f => f.L);
+  setFaceState();
+  const L = pick?.L, B = pick?.B;
   lastFace = L || null;
   let smile = 0, att = 0;
   if (L && B) {
@@ -718,6 +801,11 @@ function drawOverlay() {
   if (ov.width !== Wd) { ov.width = Wd; ov.height = H; }
   octx.clearRect(0, 0, Wd, H);
   if (!S.settings.overlay) return;
+  octx.strokeStyle = 'rgba(255,255,255,.35)'; octx.lineWidth = 2;
+  for (const F of otherFaces) {
+    const xs = F.map(p => p.x), ys = F.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
+    octx.strokeRect(x0 * Wd, y0 * H, (Math.max(...xs) - x0) * Wd, (Math.max(...ys) - y0) * H);
+  }
   if (lastFace) {
     octx.fillStyle = 'rgba(255,255,255,.35)';
     for (let i = 0; i < lastFace.length; i += 2) { const p = lastFace[i]; octx.fillRect(p.x * Wd - 1, p.y * H - 1, 2, 2); }
@@ -757,7 +845,7 @@ async function startSession() {
   S.settings.record = $('recChk').checked; S.settings.layout = $('layoutSel').value; save();
   try {
     setLoad('cam', 0, 'カメラを起動しています…', '');
-    stream = await openCamera(S.settings.record && S.settings.mic);
+    stream = await openCamera((S.settings.record && S.settings.mic) || S.settings.voice);
     cam.srcObject = stream; await cam.play();
     setLoad('cam', 1);
     if (!playerReady) { setLoad(null, 0, '動画プレーヤーを準備しています…', ''); while (!playerReady) await sleep(200); }
@@ -773,6 +861,7 @@ async function startSession() {
   t0 = performance.now(); curId = null; sessionOn = true; sessionStarting = false;
   recording = S.settings.record;
   if (recording) startRecording();
+  startVoice();
   $('recTag').textContent = recording ? '● REC 0:00' : '解析中（録画なし）';
   $('recTag').classList.toggle('on', recording);
   $('start').style.display = 'none';
@@ -793,6 +882,7 @@ function stopSession() {
   if (!sessionOn) return;
   if (curId) finishVideo(curId, 'stop');
   sessionOn = false; curId = null; clearTimeout(stallTimer); clearInterval(clockTimer);
+  voiceOn = false;
   player?.stopVideo?.();
   $('panel').classList.remove('on');
   for (const b of ['gear', 'layoutBtn']) $(b).style.display = 'none';
@@ -829,8 +919,10 @@ function renderReport() {
   const vs = V.filter(v => v.d === reportDay);
   const total = vs.reduce((a, v) => a + v.sec, 0);
   const avgSm = total ? vs.reduce((a, v) => a + v.sm * v.sec, 0) / total : 0;
-  const laughs = vs.reduce((a, v) => a + (v.c || []).filter(x => x >= 60).length, 0);
   const skips = vs.filter(v => ['finger', 'wag', 'away'].includes(v.end)).length;
+  const vv = vs.filter(v => v.vo != null), vSec = vv.reduce((a, v) => a + v.sec, 0);
+  const avgVo = vSec ? vv.reduce((a, v) => a + v.vo * v.sec, 0) / vSec : null;
+  const lgs = vs.reduce((a, v) => a + (v.lg || 0), 0);
 
   // 7日間
   const days = [];
@@ -852,7 +944,7 @@ function renderReport() {
     $('reportBody').innerHTML = `<p class="empty">この日の視聴記録はありません。</p><div class="card"><h3>7日間の視聴時間</h3>${daysHtml}</div><div class="card"><h3>次に流しやすい動画（おすすめ）</h3><div class="rec">${recs}</div></div>`;
     return;
   }
-  const byVideo = group(vs, v => v.id).map(g => ({ ...g, title: vs.find(v => v.id === g.k).title, src: vs.find(v => v.id === g.k).src })).sort((a, b) => b.sm - a.sm);
+  const byVideo = group(vs, v => v.id).map(g => ({ ...g, title: vs.find(v => v.id === g.k).title, lg: vs.filter(v => v.id === g.k).reduce((a, v) => a + (v.lg || 0), 0) })).sort((a, b) => b.sm - a.sm);
   const bySrc = group(vs, v => v.src).sort((a, b) => b.sec - a.sec);
   const byTag = group(vs, v => tagsOf(v.title)).sort((a, b) => b.sm - a.sm);
   const maxSrc = Math.max(...bySrc.map(x => x.sec));
@@ -866,13 +958,14 @@ function renderReport() {
       <div class="kpi"><small>見た時間</small><b>${dur(total)}</b></div>
       <div class="kpi"><small>動画の本数</small><b>${vs.length}本</b></div>
       <div class="kpi"><small>笑顔の平均</small><b style="color:${smileColor(avgSm)}">${Math.round(avgSm * 100)}</b></div>
-      <div class="kpi"><small>よく笑った場面／途中で次へ</small><b>${laughs}回／${skips}回</b></div>
+      <div class="kpi"><small>声を出していた</small><b>${avgVo == null ? '—' : Math.round(avgVo * 100) + '%'}</b></div>
+      <div class="kpi"><small>声を出して笑った／次へ</small><b>${lgs}回／${skips}回</b></div>
     </div>
     <div class="card"><h3>1日の流れ（${tm(first)}〜${tm(last)}）</h3>
       <div class="tl">${vs.map(v => `<i title="${esc(v.title)}" style="flex:${Math.max(v.sec, 5)};background:${smileColor(v.sm)}"></i>`).join('')}</div>
       <p class="note">1本ずつの長さと笑顔の度合い（黄色→緑ほどよく笑っていた）</p></div>
     <div class="grid2">
-      <div class="card"><h3>よく笑った動画</h3>${byVideo.slice(0, 6).map(g => hbar(g.title || g.k, g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('')}</div>
+      <div class="card"><h3>よく笑った動画</h3>${byVideo.slice(0, 6).map(g => hbar((g.lg ? '😆' + g.lg + ' ' : '') + (g.title || g.k), g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('')}<p class="note">😆は声を出して笑った回数</p></div>
       <div class="card"><h3>よく笑った内容</h3>${byTag.length ? byTag.slice(0, 8).map(g => hbar(g.k, g.sm, 1, Math.round(g.sm * 100), smileColor(g.sm))).join('') : '<p class="note">タイトルから内容を分類中です。</p>'}</div>
       <div class="card"><h3>チャンネル別の視聴時間</h3>${bySrc.map(g => hbar(g.k, g.sec, maxSrc, dur(g.sec), 'var(--blue)')).join('')}</div>
       <div class="card"><h3>7日間の視聴時間</h3>${daysHtml}</div>
@@ -921,14 +1014,14 @@ function applySettings() {
 const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('holdSecVal').textContent = S.settings.holdSec; $('awaySecVal').textContent = S.settings.awaySec ? S.settings.awaySec + '秒' : 'オフ'; };
 function openPanel() {
   for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).value = S.settings[k];
-  for (const k of ['mic', 'overlay', 'full', 'mini', 'record']) $(k).checked = S.settings[k];
+  for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice']) $(k).checked = S.settings[k];
   for (const k of ['gesture', 'layout']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
   renderList(); $('panel').classList.add('on');
 }
 for (const k of ['explore', 'sens', 'maxMin', 'holdSec', 'awaySec']) $(k).oninput = () => { S.settings[k] = +$(k).value; showVals(); save(); };
-for (const k of ['mic', 'overlay', 'full', 'mini', 'record']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
+for (const k of ['mic', 'overlay', 'full', 'mini', 'record', 'voice']) $(k).onchange = () => { S.settings[k] = $(k).checked; if (k === 'record') $('recChk').checked = S.settings.record; save(); applySettings(); };
 for (const k of ['gesture', 'layout']) $(k).onchange = () => { S.settings[k] = $(k).value; if (k === 'layout') $('layoutSel').value = S.settings.layout; save(); applySettings(); };
 $('addBtn').onclick = async () => {
   const words = $('urls').value.split(/\s+/).filter(Boolean);
@@ -964,13 +1057,30 @@ $('shareBtn').onclick = async () => {
   catch (e) { if (e.name !== 'AbortError') $('savedInfo').textContent = '共有できませんでした。「動画をダウンロード」を使ってください。'; }
 };
 
+$('camWrap').addEventListener('click', e => {
+  if (!sessionOn || !cam.videoWidth) return;
+  const rc = $('camWrap').getBoundingClientRect(), vw = cam.videoWidth, vh = cam.videoHeight;
+  const sc = Math.min(rc.width / vw, rc.height / vh), dw = vw * sc, dh = vh * sc;
+  const x = 1 - (e.clientX - rc.left - (rc.width - dw) / 2) / dw; // 映像は左右反転して表示している
+  const y = (e.clientY - rc.top - (rc.height - dh) / 2) / dh;
+  const cands = [...otherFaces.map(faceInfo), ...(childFace ? [childFace] : [])];
+  if (!cands.length) return;
+  const f = cands.reduce((a, b) => Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a);
+  lock = { ...f, seen: performance.now() / 1000, manual: true };
+});
+$('unlockFace').onclick = () => { lock = null; $('unlockFace').textContent = 'リセットしました'; setTimeout(() => $('unlockFace').textContent = '追いかける顔をリセット', 1500); };
+
 // 全画面（iPadのSafariはタップした直後だけ許可される）
 function goFull() {
   const el = document.documentElement;
   if (document.fullscreenElement || document.webkitFullscreenElement) return;
   try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); r?.catch?.(() => {}); } catch (e) {}
 }
-$('startBtn').onclick = () => { if (S.settings.full) goFull(); startSession(); };
+$('startBtn').onclick = () => {
+  if (S.settings.full) goFull();
+  try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch (e) {}
+  startSession();
+};
 $('fullNow').onclick = () => { $('panel').classList.remove('on'); goFull(); };
 
 // 子どもが触らないよう、画面の歯車と表示切り替えは長押しで反応
