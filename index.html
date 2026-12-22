@@ -362,7 +362,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-23 00:10';
+const APP_VERSION = '2026-12-23 00:30';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -588,7 +588,8 @@ function setLoad(part, v, msg, sub) {
 
 // ---------- YouTube ----------
 let player, playerReady = false, curId = null, stallTimer = null, sessionOn = false, sessionStarting = false;
-window.onYouTubeIframeAPIReady = () => {
+const initPlayer = () => {
+  if (player) return;
   player = new YT.Player('player', {
     width: '100%', height: '100%',
     playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, cc_load_policy: 0, cc_lang_pref: 'none' },
@@ -1529,6 +1530,14 @@ if (location.host === 'raw.githack.com') latestUrl().then(u => {
 }).catch(() => {});
 $('updateBtn').onclick = update; $('updateBtn2').onclick = update;
 $('ver').textContent = `バージョン ${APP_VERSION}`;
+
+// YouTubeの部品は、キャッシュ済みだとこのスクリプトより先に読み終わることがある。合図を待たず、使えるようになったら始める
+window.onYouTubeIframeAPIReady = initPlayer;
+(function waitYT(n) {
+  if (window.YT?.Player) return initPlayer();
+  if (n && n % 50 === 0) document.head.appendChild(Object.assign(document.createElement('script'), { src: 'https://www.youtube.com/iframe_api' })); // 10秒来なければ読み直す
+  setTimeout(() => waitYT(n + 1), 200);
+})(0);
 
 // 起動したらすぐ、解析モデルとチャンネルの読み込みを裏で始める
 $('recChk').checked = S.settings.record; $('layoutSel').value = S.settings.layout; syncToggles();
