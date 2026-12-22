@@ -362,7 +362,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-23 00:45';
+const APP_VERSION = '2026-12-23 01:00';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -404,12 +404,14 @@ if (!S.seeded) {
     if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
   S.seeded = true;
 }
+// 東京ハイジ：同名の空チャンネルを登録していたので、本物に差し替える
+for (const s of S.sources) if (s.channelId === 'UCmvHMkWGRMP2yYzEhLtDCqg') { s.channelId = 'UCnrXT1MVcEoaVe33JZ_IkMA'; delete s.loadedAt; delete s.popAt; delete s.author; }
 if (!S.v7) {
   for (const s of [
     { name: 'しまじろう', channelId: 'UCQOkMREmJU1KbbbnHWhkzxg' },
     { name: 'シナぷしゅ', channelId: 'UCM9FRb0LN-fIhsxhre63tfw' },
     { name: 'ポケモン Kids TV', channelId: 'UCH0JJtRn2syic5xxavMKQ4Q' },
-    { name: '東京ハイジ', channelId: 'UCmvHMkWGRMP2yYzEhLtDCqg' },
+    { name: '東京ハイジ', channelId: 'UCnrXT1MVcEoaVe33JZ_IkMA' },
   ]) if (!S.sources.some(x => x.channelId === s.channelId)) S.sources.push(s);
   for (const s of S.sources) { delete s.loadedAt; delete s.popAt; }
   const names = new Set(S.sources.map(s => s.name)), watched = new Set(V.map(w => w.id));
