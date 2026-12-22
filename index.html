@@ -362,7 +362,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-22 22:30';
+const APP_VERSION = '2026-12-23 00:10';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -404,7 +404,7 @@ if (!S.seeded) {
     if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
   S.seeded = true;
 }
-if (!S.v5) {
+if (!S.v6) {
   for (const s of [
     { name: 'しまじろう', channelId: 'UCQOkMREmJU1KbbbnHWhkzxg' },
     { name: 'シナぷしゅ', channelId: 'UCM9FRb0LN-fIhsxhre63tfw' },
@@ -412,10 +412,12 @@ if (!S.v5) {
     { name: '東京ハイジ', channelId: 'UCmvHMkWGRMP2yYzEhLtDCqg' },
   ]) if (!S.sources.some(x => x.channelId === s.channelId)) S.sources.push(s);
   for (const s of S.sources) { delete s.loadedAt; delete s.popAt; }
+  const names = new Set(S.sources.map(s => s.name)), watched = new Set(V.map(w => w.id));
+  S.items = S.items.filter(v => v.removed || watched.has(v.id) || !names.has(v.src));
   const map = new Map(S.items.map(v => [v.id, v]));
   for (const v of S.items) { delete v.out; delete v.dur; delete v.noDur; }
   for (const w of V) { const v = map.get(w.id); if (v) { v.seen = Math.max(v.seen || 0, w.ts); if (w.len) v.dur = w.len; } }
-  S.v5 = true;
+  S.v6 = true;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const saveViews = () => {
@@ -502,7 +504,8 @@ const isKaraoke = v => !!(v.title && (KARAOKE.test(v.title) || (S.settings.noEng
 // 英語で歌っている版（タイトルに「英語」「English」など、または日本語の文字がまったく無いもの）
 const ENGLISH = /英語|えいご|エイゴ|english|\beng\.?\s?ver|in\s+english/i;
 const isEnglish = t => ENGLISH.test(t) || !/[\u3040-\u30ff\u4e00-\u9fff]/.test(t);
-const lenOk = v => !v.dur || (v.dur >= S.settings.minMin * 60 && v.dur <= S.settings.maxMin * 60);
+const titleMin = t => Math.max(0, ...[...(t || '').matchAll(/(\d+)\s*分/g)].map(m => +m[1]));
+const lenOk = v => !v.dur ? titleMin(v.title) <= S.settings.maxMin : (v.dur >= S.settings.minMin * 60 && v.dur <= S.settings.maxMin * 60);
 const usable = () => S.items.filter(v => !v.out && !v.removed && lenOk(v) && !isKaraoke(v));
 // 3〜4分（3.5分前後）に近いほど少しだけ加点
 const lenBonus = v => v.dur ? 0.06 * Math.max(0, 1 - Math.abs(v.dur / 60 - 3.5) / 2.5) : 0.03;
@@ -590,7 +593,7 @@ window.onYouTubeIframeAPIReady = () => {
     width: '100%', height: '100%',
     playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, cc_load_policy: 0, cc_lang_pref: 'none' },
     events: {
-      onReady: () => { playerReady = true; setLoad('player', 1); prepLists(); makeProbe(); },
+      onReady: () => { playerReady = true; setLoad('player', 1); makeProbe(); },
       onStateChange: e => {
         if (e.data === 1) {
           $('hint').style.display = 'none'; clearTimeout(stallTimer);
@@ -614,30 +617,31 @@ window.onYouTubeIframeAPIReady = () => {
 // チャンネルの通常動画の一覧（UULF＝ショートとライブを除いた一覧）を、埋め込みプレーヤーで取得
 let listsPromise = null;
 function prepLists() { listsPromise ||= loadSources(false).then(() => { fillTitles(); }); return listsPromise; }
-async function readPlaylist(pl, list, tries, failed) {
-  const before = (pl.getPlaylist?.() || []).join();
-  pl.cuePlaylist({ list, listType: 'playlist' });
+// 一覧の持ち主（再生リストID）が合っているときだけ受け取る。返事が遅いときは頼み直す
+async function readPlaylist(list, tries) {
+  const before = (probe.getPlaylist?.() || []).join();
   for (let k = 0; k < tries; k++) {
+    if (k % 12 === 0) try { probe.cuePlaylist({ list, listType: 'playlist' }); } catch (e) { return []; }
     await sleep(300);
-    if (failed?.()) return [];
-    const ids = pl.getPlaylist?.() || [];
-    if (ids.length && ids.join() !== before) return ids;
+    const ids = probe.getPlaylist?.() || [], own = probe.getPlaylistId?.();
+    if (ids.length && (own ? own === list : ids.join() !== before)) return ids;
   }
   return [];
 }
 function addIds(ids, name) {
-  const have = new Set(S.items.map(v => v.id));
-  for (const id of ids) if (!have.has(id)) { have.add(id); S.items.push({ id, src: name }); }
+  const have = new Map(S.items.map(v => [v.id, v]));
+  for (const id of ids) { const v = have.get(id); if (v) v.src = name; else { const n = { id, src: name }; have.set(id, n); S.items.push(n); } }
 }
 async function loadSources(force) {
   const n = S.sources.length || 1;
   for (const [i, src] of S.sources.entries()) {
     setLoad('lists', i / n, null, `${src.name} の動画一覧を読み込み中…`);
     if (!force && src.loadedAt && Date.now() - src.loadedAt < 24 * 3600e3) continue;
-    const ids = await readPlaylist(player, 'UULF' + src.channelId.slice(2), 30);
+    const ids = await readPlaylist('UULF' + src.channelId.slice(2), 36);
     src.count = ids.length; src.ok = ids.length > 0;
     if (ids.length) src.loadedAt = Date.now();
     addIds(ids, src.name);
+    if (ids.length) oembed(ids[0]).then(j => { if (j?.author_name) { src.author = j.author_name; save(); } });
     save();
   }
   setLoad('lists', 1, null, '');
@@ -647,7 +651,7 @@ async function loadSources(force) {
 let probe = null, probeBusy = false;
 function makeProbe() {
   probe = new YT.Player('probe', { width: 2, height: 2, playerVars: { playsinline: 1, controls: 0, mute: 1 },
-    events: { onReady: () => { try { probe.mute(); } catch (e) {} probeDurations(); }, onError: () => { probeErr = true; } } });
+    events: { onReady: () => { try { probe.mute(); } catch (e) {} prepLists(); probeDurations(); }, onError: () => { probeErr = true; } } });
 }
 let probeErr = false;
 async function probeDurations() {
@@ -656,8 +660,7 @@ async function probeDurations() {
   if (listsPromise) await listsPromise;
   for (const src of S.sources) {
     if (src.popAt && Date.now() - src.popAt < 7 * 864e5) continue;
-    probeErr = false;
-    const ids = await readPlaylist(probe, 'UULP' + src.channelId.slice(2), 20, () => probeErr);
+    const ids = await readPlaylist('UULP' + src.channelId.slice(2), 24);
     src.popAt = Date.now(); addIds(ids, src.name); save();
   }
   fillTitles();
@@ -680,6 +683,9 @@ async function probeDurations() {
 
 // 未再生の動画のタイトルを少しずつ取得（内容の分類に使う）
 let titleBusy = false;
+async function oembed(id) {
+  try { const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)); return r.ok ? await r.json() : null; } catch (e) { return null; }
+}
 async function fetchTitle(id) {
   const w = encodeURIComponent('https://www.youtube.com/watch?v=' + id);
   for (const u of [`https://www.youtube.com/oembed?format=json&url=${w}`, `https://noembed.com/embed?url=${w}`]) {
@@ -1159,7 +1165,9 @@ async function startSession() {
     cam.srcObject = stream; await cam.play();
     setLoad('cam', 1);
     if (!playerReady) { setLoad(null, 0, '動画プレーヤーを準備しています…', ''); while (!playerReady) await sleep(200); }
-    await prepLists();
+    while (!probe?.cuePlaylist) await sleep(200);
+    const lists = prepLists();
+    if (freshItems(null).length < 30) await lists;
     await prepVision();
     if (!usable().length) throw new Error('流せる動画がありません。「動画と設定」から追加してください');
   } catch (e) {
@@ -1358,7 +1366,7 @@ function renderList() {
     const all = usable().filter(v => v.src === n), pl = all.filter(v => played(v.id)).length;
     const loaded = S.items.filter(v => v.src === n && !v.removed).length, checking = S.items.filter(v => v.src === n && !v.dur && !v.out && !v.removed && !v.noDur).length;
     const warn = src && src.ok === false ? '・読み込めませんでした（IDを確認してください）' : '';
-    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>読み込み${loaded}本・流せる${all.length}本${checking ? `（長さ確認中${checking}本）` : ''}・まだ見ていない${fresh.filter(v => v.src === n).length}本・${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
+    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>読み込み${loaded}本・流せる${all.length}本${checking ? `（長さ確認中${checking}本）` : ''}・まだ見ていない${fresh.filter(v => v.src === n).length}本・${sc.toFixed(2)}${esc(warn)}${src?.author ? '・YouTubeでの名前：' + esc(src.author) : ''}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
   }).join('');
   const tagRows = Object.entries(ctx.tags).map(([k, x]) => [k, shrink(x), x.n]).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const titled = usable().filter(v => v.title).length;
@@ -1426,7 +1434,7 @@ $('reloadSrc').onclick = async () => {
   if (sessionOn || !playerReady) { $('listTitle').textContent = '記録中は読み込み直せません'; return; }
   S.items.forEach(v => { if (v.out) delete v.out; delete v.noDur; });
   S.sources.forEach(s => delete s.popAt);
-  listsPromise = null; await loadSources(true); fillTitles(); probeDurations(); renderList();
+  listsPromise = loadSources(true); await listsPromise; fillTitles(); probeDurations(); renderList();
 };
 $('resetBtn').onclick = () => { if (confirm('反応の学習（スコア）を全部消しますか？登録した動画と視聴の記録は残ります。')) { S.stats = {}; save(); renderList(); } };
 $('stopBtn').onclick = stopSession;
@@ -1501,10 +1509,24 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // 最新版に更新：キャッシュを避けるため、URLに時刻を付けて開き直す（同じ場所なので記録や設定は残る）
-const update = () => {
-  if (sessionOn || videoBlob) { $('updateBtn2').textContent = '記録を終了・保存してから押してください'; if (!sessionOn) location.replace(APP_URL + '?v=' + Date.now()); return; }
-  location.replace(APP_URL + '?v=' + Date.now());
+const BASE = 'https://raw.githack.com/zukkiii324/test-20200718/';
+async function latestUrl() {
+  const c = new AbortController(); setTimeout(() => c.abort(), 4000);
+  const r = await fetch('https://api.github.com/repos/zukkiii324/test-20200718/commits/reaction-player', { headers: { Accept: 'application/vnd.github.sha' }, cache: 'no-store', signal: c.signal });
+  const sha = (await r.text()).trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('sha');
+  return BASE + sha + '/index.html';
+}
+const update = async () => {
+  if (sessionOn) { $('updateBtn2').textContent = '記録を終了してから押してください'; return; }
+  let u; try { u = await latestUrl(); } catch (e) { u = APP_URL + '?v=' + Date.now(); }
+  if (location.href.split(/[?#]/)[0] === u) { for (const b of ['updateBtn', 'updateBtn2']) $(b).textContent = 'もう最新版です'; return; }
+  location.replace(u);
 };
+// 開いたときに新しい版があれば、自動で切り替える（始める前だけ）
+if (location.host === 'raw.githack.com') latestUrl().then(u => {
+  if (location.href.split(/[?#]/)[0] !== u && !sessionOn && !sessionStarting && !$('panel').classList.contains('on') && !$('report').classList.contains('on')) location.replace(u);
+}).catch(() => {});
 $('updateBtn').onclick = update; $('updateBtn2').onclick = update;
 $('ver').textContent = `バージョン ${APP_VERSION}`;
 
