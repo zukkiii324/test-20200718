@@ -362,7 +362,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-23 00:30';
+const APP_VERSION = '2026-12-23 00:45';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -404,7 +404,7 @@ if (!S.seeded) {
     if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
   S.seeded = true;
 }
-if (!S.v6) {
+if (!S.v7) {
   for (const s of [
     { name: 'しまじろう', channelId: 'UCQOkMREmJU1KbbbnHWhkzxg' },
     { name: 'シナぷしゅ', channelId: 'UCM9FRb0LN-fIhsxhre63tfw' },
@@ -417,7 +417,7 @@ if (!S.v6) {
   const map = new Map(S.items.map(v => [v.id, v]));
   for (const v of S.items) { delete v.out; delete v.dur; delete v.noDur; }
   for (const w of V) { const v = map.get(w.id); if (v) { v.seen = Math.max(v.seen || 0, w.ts); if (w.len) v.dur = w.len; } }
-  S.v6 = true;
+  S.v7 = true;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const saveViews = () => {
@@ -625,7 +625,8 @@ async function readPlaylist(list, tries) {
     if (k % 12 === 0) try { probe.cuePlaylist({ list, listType: 'playlist' }); } catch (e) { return []; }
     await sleep(300);
     const ids = probe.getPlaylist?.() || [], own = probe.getPlaylistId?.();
-    if (ids.length && (own ? own === list : ids.join() !== before)) return ids;
+    // IDは先に切り替わり、中身は遅れて届く。両方が新しくなるまで待つ
+    if (ids.length && ids.join() !== before && (!own || own === list)) return ids;
   }
   return [];
 }
@@ -673,8 +674,8 @@ async function probeDurations() {
     const v = todo.reduce((a, b) => (done[b.src] || 0) < (done[a.src] || 0) ? b : a);
     probeErr = false;
     try { probe.cueVideoById(v.id); } catch (e) { break; }
-    let d = 0;
-    for (let k = 0; k < 25 && !d && !probeErr; k++) { await sleep(200); if (probe.getVideoData?.()?.video_id === v.id) d = probe.getDuration?.() || 0; } // 前の動画の長さを拾わない
+    let d = 0, same = 0; const prevD = probe.getDuration?.() || 0;
+    for (let k = 0; k < 25 && !d && !probeErr; k++) { await sleep(200); if (probe.getVideoData?.()?.video_id === v.id) { d = probe.getDuration?.() || 0; if (d === prevD && ++same < 10) d = 0; } } // 前の動画の長さを拾わない
     if (d) v.dur = Math.round(d); else if (probeErr) v.out = true; else v.noDur = true; // 分からなければ再生時に調べる
     save();
     await sleep(sessionOn ? 900 : 250);
