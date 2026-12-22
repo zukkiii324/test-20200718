@@ -24,7 +24,7 @@ small{color:var(--sub);font-size:13px}
 
 <!-- ===== メイン画面 ===== -->
 <style>
-#app{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,26vw,320px);gap:12px;
+#app{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(260px,26vw,320px);gap:12px;
   padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 #left{display:flex;flex-direction:column;gap:8px}
 #pwrap{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;background:#000}
@@ -83,7 +83,7 @@ small{color:var(--sub);font-size:13px}
 #faceRow b{font-weight:400;color:var(--sub)}
 #camWrap{cursor:pointer}
 #sparkBox{flex:1;display:flex;flex-direction:column;min-height:70px}
-#spark{flex:1;width:100%;min-height:50px}
+#spark{flex:1 1 0;height:0;width:100%;min-height:40px}
 #nextList{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
 #nextList li{background:var(--card);border-radius:8px;padding:4px 8px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #nextList li span{color:var(--acc);font-weight:700;margin-right:6px}
@@ -119,6 +119,7 @@ small{color:var(--sub);font-size:13px}
 #layoutBtn{left:calc(max(18px,env(safe-area-inset-left)) + 58px)}
 #app:not(.wide) ~ .corner{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 64px)}
 #fingerBtn{left:calc(max(18px,env(safe-area-inset-left)) + 116px)}
+#nextBtn{left:calc(max(18px,env(safe-area-inset-left)) + 232px);width:auto;padding:0 20px;border-radius:24px;font-size:16px;font-weight:700;background:var(--acc);color:#1a1200;touch-action:manipulation}
 #awayBtn{left:calc(max(18px,env(safe-area-inset-left)) + 174px)}
 .tog.off .ic{opacity:.35}
 .tog.off::after{content:"";position:absolute;left:10px;right:10px;top:50%;height:3px;border-radius:2px;background:#ff6b5e;transform:rotate(-45deg)}
@@ -133,6 +134,7 @@ small{color:var(--sub);font-size:13px}
 <button id="layoutBtn" class="corner" aria-label="表示の切り替え（長押し）" style="--hold:.6s">⤢<span class="ring"></span></button>
 <button id="fingerBtn" class="corner tog" aria-label="指で次へのオンオフ（長押し）" style="--hold:.5s"><span class="ic">☝</span><span class="ring"></span></button>
 <button id="awayBtn" class="corner tog" aria-label="見ていないと次へのオンオフ（長押し）" style="--hold:.5s"><span class="ic">👀</span><span class="ring"></span></button>
+<button id="nextBtn" class="corner" aria-label="次の動画へ">次へ ▶</button>
 <div id="toast"></div>
 
 <!-- ===== スタート画面（読み込みの進み具合もここに出す） ===== -->
@@ -251,7 +253,8 @@ small{color:var(--sub);font-size:13px}
     <label><span>いちばん短い動画：<b id="minMinVal"></b>分</span> <input type="range" id="minMin" min="1" max="10" step="0.5"></label>
     <label><span>いちばん長い動画：<b id="maxMinVal"></b>分</span> <input type="range" id="maxMin" min="2" max="30" step="0.5"></label>
     <label>英語で歌っている動画を流さない <input type="checkbox" id="noEnglish"></label>
-    <p class="note">カラオケ版・歌なし版（タイトルに「カラオケ」「オフボーカル」「インスト」などがあるもの）、英語で歌っている版（タイトルに「英語」「English」などがあるもの、日本語がまったく無いもの）と、その日すでに見た動画は流しません。この範囲の動画だけを流し、その中でも3〜4分くらいの動画を少し優先します。動画の長さは裏で少しずつ調べています（<span id="durInfo"></span>）。</p>
+    <p class="note">カラオケ版・歌なし版（タイトルに「カラオケ」「オフボーカル」「インスト」などがあるもの）、英語で歌っている版（タイトルに「英語」「English」などがあるもの、日本語がまったく無いもの）は流しません。この範囲の動画だけを流し、その中でも3〜4分くらいの動画を少し優先します。動画の長さは裏で少しずつ調べています（<span id="durInfo"></span>）。</p>
+    <label>一度見た動画 <select id="repeatDays"><option value="0">全部見終わるまで流さない</option><option value="30">30日は流さない</option><option value="7">7日は流さない</option><option value="1">その日だけ流さない</option></select></label>
     <label>新しい動画を試す割合 <input type="range" id="explore" min="0" max="0.6" step="0.05"></label>
 
     <h3>体の動き</h3>
@@ -359,7 +362,7 @@ small{color:var(--sub);font-size:13px}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
-const APP_VERSION = '2026-12-20 04:35';
+const APP_VERSION = '2026-12-22 22:30';
 const APP_URL = 'https://raw.githack.com/zukkiii324/test-20200718/reaction-player/index.html';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -383,7 +386,7 @@ try { V = JSON.parse(localStorage.getItem(VKEY)); } catch (e) {}
 if (!S || !Array.isArray(S.items)) S = { items: [], stats: {} };
 if (!Array.isArray(V)) V = [];
 S.settings = Object.assign({ explore: 0.2, sens: 0.35, mic: true, record: true, layout: 'split', mini: true, overlay: true,
-  minMin: 2, maxMin: 6, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, fingerHand: 'right', awaySec: 15, voice: true, move: true, camSide: 'left', fingerOn: true, awayOn: true, noEnglish: true }, S.settings);
+  minMin: 2, maxMin: 6, full: true, gesture: 'hold', holdSec: 1.0, lagSec: 6, fingerHand: 'right', awaySec: 15, voice: true, move: true, camSide: 'left', fingerOn: true, awayOn: true, noEnglish: true, repeatDays: 0 }, S.settings);
 S.sources ||= [
   { name: 'ボンボンアカデミー', channelId: 'UCaCiBKglFZkSYXmlWZBDLgw' },
   { name: 'あづきお姉さん', channelId: 'UCV2abdNSWwF9PxNwuGbkkWQ' },
@@ -400,6 +403,19 @@ if (!S.seeded) {
   for (const id of ['IM86BIB2Oj8', 'm2p38NBKX0k', 'tcxoBtrIxl4', 'EDPpWJSiIqA', '5Z-dAOz1Ui4', '7grMtyOtZjE', 'R7AgzvAAFtQ', '_GpPm_rUKOw', 'AHcBjZTk-Us'])
     if (!S.items.some(v => v.id === id)) S.items.push({ id, src: 'ウタぷしゅ' });
   S.seeded = true;
+}
+if (!S.v5) {
+  for (const s of [
+    { name: 'しまじろう', channelId: 'UCQOkMREmJU1KbbbnHWhkzxg' },
+    { name: 'シナぷしゅ', channelId: 'UCM9FRb0LN-fIhsxhre63tfw' },
+    { name: 'ポケモン Kids TV', channelId: 'UCH0JJtRn2syic5xxavMKQ4Q' },
+    { name: '東京ハイジ', channelId: 'UCmvHMkWGRMP2yYzEhLtDCqg' },
+  ]) if (!S.sources.some(x => x.channelId === s.channelId)) S.sources.push(s);
+  for (const s of S.sources) { delete s.loadedAt; delete s.popAt; }
+  const map = new Map(S.items.map(v => [v.id, v]));
+  for (const v of S.items) { delete v.out; delete v.dur; delete v.noDur; }
+  for (const w of V) { const v = map.get(w.id); if (v) { v.seen = Math.max(v.seen || 0, w.ts); if (w.len) v.dur = w.len; } }
+  S.v5 = true;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const saveViews = () => {
@@ -512,18 +528,27 @@ const score = (id, ctx = makeCtx()) => { const v = itemOf(id); return v ? predic
 const ranked = (exclude, ctx = makeCtx()) => usable().filter(v => v.id !== exclude).map(v => [v, predict(v, ctx)]).sort((a, b) => b[1] - a[1]);
 
 let recent = [];
+// 同じ動画の再投稿も「同じ」とみなせるよう、タイトルは記号や空白を除いて比べる
+const titleKey = t => (t || '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+// まだ見ていない動画だけを返す。repeatDays が 0 なら全部見終わるまで、それ以外は指定日数のあいだ繰り返さない
+function freshItems(cur) {
+  const all = usable(), limit = S.settings.repeatDays ? Date.now() - S.settings.repeatDays * 864e5 : 0;
+  const today = dayKey(new Date()), blocked = new Set(recent), titles = new Set();
+  if (cur) blocked.add(cur);
+  for (const v of S.items) if (blocked.has(v.id) || (v.seen && (v.seen >= limit || dayKey(new Date(v.seen)) === today))) {
+    blocked.add(v.id); const k = titleKey(v.title); if (k) titles.add(k);
+  }
+  return all.filter(v => !blocked.has(v.id) && !titles.has(titleKey(v.title)));
+}
 function chooseNext(cur) {
   const all = usable();
   if (!all.length) return null;
-  const today = dayKey(new Date()), seen = {};
-  for (const w of V) if (w.d === today) seen[w.id] = (seen[w.id] || 0) + 1;
-  for (const id of recent) seen[id] = seen[id] || 1; // いま流している途中のものも「見た」に含める
-  if (cur) seen[cur] = seen[cur] || 1;
-  let pool = all.filter(v => !seen[v.id]);
+  let pool = freshItems(cur);
   if (!pool.length) {
-    const minSeen = Math.min(...all.filter(v => v.id !== cur).map(v => seen[v.id] || 0));
-    pool = all.filter(v => v.id !== cur && (seen[v.id] || 0) === minSeen);
-    if (!pool.length) pool = all;
+    // 全部見終わったら、見たのが一番昔のものから
+    const old = all.filter(v => v.id !== cur).sort((x, y) => (x.seen || 0) - (y.seen || 0));
+    pool = old.slice(0, Math.max(1, Math.ceil(old.length * 0.1)));
+    if (!old.length) pool = all;
   }
   // 本数の多いチャンネルに偏らないよう、まずチャンネルを選ぶ。
   // 反応の良いチャンネルほど選ばれやすいが、どのチャンネルも最低限は回ってくるようにする
@@ -577,6 +602,7 @@ window.onYouTubeIframeAPIReady = () => {
           const len = player.getDuration?.() || 0;
           if (item && len) { item.dur = Math.round(len); save(); }
           if (item && sessionOn && ((len && !lenOk(item)) || isKaraoke(item))) { view = null; curId = null; advance('excluded'); return; }
+          if (item && sessionOn) { item.seen = Date.now(); save(); } // 再生が始まったら「見た」に数える（すぐ飛ばしても）
         }
         if (e.data === 0 && sessionOn) advance('end');
       },
@@ -588,21 +614,30 @@ window.onYouTubeIframeAPIReady = () => {
 // チャンネルの通常動画の一覧（UULF＝ショートとライブを除いた一覧）を、埋め込みプレーヤーで取得
 let listsPromise = null;
 function prepLists() { listsPromise ||= loadSources(false).then(() => { fillTitles(); }); return listsPromise; }
+async function readPlaylist(pl, list, tries, failed) {
+  const before = (pl.getPlaylist?.() || []).join();
+  pl.cuePlaylist({ list, listType: 'playlist' });
+  for (let k = 0; k < tries; k++) {
+    await sleep(300);
+    if (failed?.()) return [];
+    const ids = pl.getPlaylist?.() || [];
+    if (ids.length && ids.join() !== before) return ids;
+  }
+  return [];
+}
+function addIds(ids, name) {
+  const have = new Set(S.items.map(v => v.id));
+  for (const id of ids) if (!have.has(id)) { have.add(id); S.items.push({ id, src: name }); }
+}
 async function loadSources(force) {
   const n = S.sources.length || 1;
   for (const [i, src] of S.sources.entries()) {
     setLoad('lists', i / n, null, `${src.name} の動画一覧を読み込み中…`);
     if (!force && src.loadedAt && Date.now() - src.loadedAt < 24 * 3600e3) continue;
-    player.cuePlaylist({ list: 'UULF' + src.channelId.slice(2), listType: 'playlist' });
-    let ids = [];
-    for (let k = 0; k < 30 && !ids.length; k++) { await sleep(300); ids = player.getPlaylist?.() || []; }
+    const ids = await readPlaylist(player, 'UULF' + src.channelId.slice(2), 30);
     src.count = ids.length; src.ok = ids.length > 0;
-    if (ids.length) {
-      src.loadedAt = Date.now();
-      const keep = new Set(ids);
-      for (const v of S.items) if (v.src === src.name && !keep.has(v.id)) v.out = true;
-    }
-    for (const id of ids) if (!S.items.some(v => v.id === id)) S.items.push({ id, src: src.name });
+    if (ids.length) src.loadedAt = Date.now();
+    addIds(ids, src.name);
     save();
   }
   setLoad('lists', 1, null, '');
@@ -618,6 +653,14 @@ let probeErr = false;
 async function probeDurations() {
   if (probeBusy || !probe?.cueVideoById) return;
   probeBusy = true;
+  if (listsPromise) await listsPromise;
+  for (const src of S.sources) {
+    if (src.popAt && Date.now() - src.popAt < 7 * 864e5) continue;
+    probeErr = false;
+    const ids = await readPlaylist(probe, 'UULP' + src.channelId.slice(2), 20, () => probeErr);
+    src.popAt = Date.now(); addIds(ids, src.name); save();
+  }
+  fillTitles();
   for (;;) {
     if (listsPromise) await listsPromise;
     const todo = S.items.filter(x => !x.dur && !x.out && !x.removed && !x.noDur && !isKaraoke(x));
@@ -627,7 +670,7 @@ async function probeDurations() {
     probeErr = false;
     try { probe.cueVideoById(v.id); } catch (e) { break; }
     let d = 0;
-    for (let k = 0; k < 25 && !d && !probeErr; k++) { await sleep(200); d = probe.getDuration?.() || 0; }
+    for (let k = 0; k < 25 && !d && !probeErr; k++) { await sleep(200); if (probe.getVideoData?.()?.video_id === v.id) d = probe.getDuration?.() || 0; } // 前の動画の長さを拾わない
     if (d) v.dur = Math.round(d); else if (probeErr) v.out = true; else v.noDur = true; // 分からなければ再生時に調べる
     save();
     await sleep(sessionOn ? 900 : 250);
@@ -671,7 +714,7 @@ function advance(reason) {
   const next = chooseNext(curId);
   if (!next) { stopSession(); return; }
   curId = next.id; curSmiles = []; videoStartAt = performance.now() / 1000; holdStart = null; awayStart = null;
-  recent = [...recent, curId].slice(-10);
+  recent.push(curId);
   st(curId).plays++; save();
   view = { d: dayKey(new Date()), ts: Date.now(), id: curId, src: next.src, sec: 0, sm: 0, at: 0, n: 0, c: [], w: 0, wn: 0, wt: 0, vo: 0, vn: 0, lg: 0, mv: 0, mn: 0, nr: 0, nrT: 0, ac: [], aw: 0, la: 0, laS: null, laC: false, fl: null, ls: 0, stS: null, iv: 0, ln: 0, n2: 0, end: '' };
   player.loadVideoById(curId);
@@ -687,10 +730,11 @@ function finishVideo(id, reason) {
   s.watched += t;
   if (bySkip && frac < 0.3) s.earlySkips++;
   if (reason === 'end' || frac > 0.9) s.completions++;
+  else if (reason === 'manual') s.completions += 0.5; // 大人が送ったときは、好き嫌いの判断に使わない
   save();
   if (view && view.id === id) {
     const v = view; view = null;
-    if (v.sec >= 3) {
+    if (v.sec >= 3 && reason !== 'manual') {
       // 開始から目をそらさず見続けた秒数（一度もそらさなければ、見た位置まで）
       const hold = v.fl != null ? v.fl : t;
       s.fracSum = (s.fracSum || 0) + Math.min(1, frac); s.holdSum = (s.holdSum || 0) + Math.min(1, hold / Math.min(d || 120, 120)); s.wN = (s.wN || 0) + 1; save();
@@ -714,7 +758,7 @@ function renderNow() {
   $('nowTitle').textContent = titleOf(curId);
   const tg = tagsOf(cur?.title).slice(0, 3).join('・');
   $('nowStats').textContent = `${cur?.src || ''}${tg ? '・' + tg : ''}・スコア ${score(curId, ctx).toFixed(2)}`;
-  $('nextList').innerHTML = ranked(curId, ctx).slice(0, 3).map(([v, sc]) => `<li><span>${sc.toFixed(2)}</span>${esc(v.title || v.src || v.id)}</li>`).join('');
+  $('nextList').innerHTML = freshItems(curId).map(v => [v, predict(v, ctx)]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, sc]) => `<li><span>${sc.toFixed(2)}</span>${esc(v.title || v.src || v.id)}</li>`).join('');
 }
 
 // ---------- カメラと録画 ----------
@@ -1130,7 +1174,7 @@ async function startSession() {
   $('recTag').textContent = recording ? '● REC 0:00' : '解析中（録画なし）';
   $('recTag').classList.toggle('on', recording);
   $('start').style.display = 'none';
-  for (const b of ['gear', 'layoutBtn', 'fingerBtn', 'awayBtn']) $(b).style.display = 'grid';
+  for (const b of ['gear', 'layoutBtn', 'fingerBtn', 'awayBtn', 'nextBtn']) $(b).style.display = 'grid';
   applySettings();
   clockTimer = setInterval(() => {
     if (recording) $('recTag').textContent = '● REC ' + mmss(now());
@@ -1150,7 +1194,7 @@ function stopSession() {
   voiceOn = false; prevGray = null;
   player?.stopVideo?.();
   $('panel').classList.remove('on');
-  for (const b of ['gear', 'layoutBtn', 'fingerBtn', 'awayBtn']) $(b).style.display = 'none';
+  for (const b of ['gear', 'layoutBtn', 'fingerBtn', 'awayBtn', 'nextBtn']) $(b).style.display = 'none';
   wakeLock?.release?.(); wakeLock = null;
   const total = now();
   const done = () => { stream.getTracks().forEach(t => t.stop()); $('start').style.display = 'grid'; $('startBtn').disabled = false; setLoad('cam', 0, '準備ができました', ''); };
@@ -1203,7 +1247,7 @@ function renderReport() {
   const daysHtml = `<div class="days">${days.map(x => `<div class="${x.k === reportDay ? 'sel' : ''}"><small>${x.s ? Math.round(x.s / 60) + '分' : ''}</small><i style="height:${x.s / maxDay * 100}%;background:${x.s ? attColor(x.at) : 'var(--line)'}"></i>${fromKey(x.k).toLocaleDateString('ja-JP', { weekday: 'short' })}</div>`).join('')}</div><p class="note">棒の色は画面を見ていた度合い（濃い青ほどよく見ていた）</p>`;
 
   const ctx = makeCtx();
-  const recs = ranked(null, ctx).slice(0, 6).map(([v, sc]) => {
+  const recs = freshItems(null).map(v => [v, predict(v, ctx)]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, sc]) => {
     const why = [v.src, ...tagsOf(v.title).filter(t => ctx.tags[t] && shrink(ctx.tags[t]) > 0.5).slice(0, 2)].filter(Boolean).join('・');
     return `<div><b>${esc(v.title || v.id)}</b><small>${esc(why)}・予想スコア ${sc.toFixed(2)}${played(v.id) ? '' : '（まだ見ていない）'}</small></div>`;
   }).join('');
@@ -1221,7 +1265,7 @@ function renderReport() {
   const maxSrc = Math.max(...bySrc.map(x => x.sec));
   const first = new Date(vs[0].ts), last = new Date(vs.at(-1).ts);
   const tm = x => x.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-  const endLabel = { end: '最後まで', finger: '☝️で次へ', wag: '☝️で次へ', away: '見ていなかった', stop: '終了', excluded: '', error: '' };
+  const endLabel = { end: '最後まで', finger: '☝️で次へ', wag: '☝️で次へ', away: '見ていなかった', manual: '手動で次へ', stop: '終了', excluded: '', error: '' };
   const quick = vs.filter(v => ['finger', 'wag', 'away'].includes(v.end) && v.frac < 0.3);
 
   $('reportBody').innerHTML = `
@@ -1306,6 +1350,7 @@ for (const b of ['reportBtn1', 'reportBtn2', 'savedReport']) $(b).onclick = () =
 
 // ---------- 設定パネル ----------
 function renderList() {
+  const fresh = freshItems(curId);
   const ctx = makeCtx();
   const srcNames = [...new Set([...S.sources.map(s => s.name), ...S.items.map(v => v.src).filter(Boolean)])];
   $('srcList').innerHTML = srcNames.map(n => [n, shrink(ctx.src[n])]).sort((a, b) => b[1] - a[1]).map(([n, sc]) => {
@@ -1313,7 +1358,7 @@ function renderList() {
     const all = usable().filter(v => v.src === n), pl = all.filter(v => played(v.id)).length;
     const loaded = S.items.filter(v => v.src === n && !v.removed).length, checking = S.items.filter(v => v.src === n && !v.dur && !v.out && !v.removed && !v.noDur).length;
     const warn = src && src.ok === false ? '・読み込めませんでした（IDを確認してください）' : '';
-    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>読み込み${loaded}本・流せる${all.length}本${checking ? `（長さ確認中${checking}本）` : ''}・再生済み${pl}本・${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
+    return `<div class="it"><div><b>${esc(n)}</b><small><span class="sc" style="width:${Math.round(clamp(sc) * 60)}px"></span>読み込み${loaded}本・流せる${all.length}本${checking ? `（長さ確認中${checking}本）` : ''}・まだ見ていない${fresh.filter(v => v.src === n).length}本・${sc.toFixed(2)}${esc(warn)}</small></div>${src ? `<button data-delsrc="${esc(n)}">削除</button>` : ''}</div>`;
   }).join('');
   const tagRows = Object.entries(ctx.tags).map(([k, x]) => [k, shrink(x), x.n]).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const titled = usable().filter(v => v.title).length;
@@ -1349,6 +1394,7 @@ const showVals = () => { $('maxMinVal').textContent = S.settings.maxMin; $('minM
 function openPanel() {
   for (const k of ['explore', 'sens', 'minMin', 'maxMin', 'holdSec', 'lagSec', 'awaySec']) $(k).value = S.settings[k];
   for (const k of ['overlay', 'full', 'mini', 'record', 'move', 'fingerOn', 'awayOn', 'noEnglish']) $(k).checked = S.settings[k];
+  $('repeatDays').value = S.settings.repeatDays;
   for (const k of ['gesture', 'layout', 'camSide', 'fingerHand']) $(k).value = S.settings[k];
   showVals();
   $('stopBtn').style.display = sessionOn ? '' : 'none';
@@ -1379,6 +1425,7 @@ $('srcList').onclick = e => {
 $('reloadSrc').onclick = async () => {
   if (sessionOn || !playerReady) { $('listTitle').textContent = '記録中は読み込み直せません'; return; }
   S.items.forEach(v => { if (v.out) delete v.out; delete v.noDur; });
+  S.sources.forEach(s => delete s.popAt);
   listsPromise = null; await loadSources(true); fillTitles(); probeDurations(); renderList();
 };
 $('resetBtn').onclick = () => { if (confirm('反応の学習（スコア）を全部消しますか？登録した動画と視聴の記録は残ります。')) { S.stats = {}; save(); renderList(); } };
@@ -1402,6 +1449,7 @@ $('camWrap').addEventListener('click', e => {
   const f = cands.reduce((a, b) => Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a);
   lock = { ...f, seen: performance.now() / 1000, manual: true };
 });
+$('repeatDays').onchange = () => { S.settings.repeatDays = +$('repeatDays').value; save(); renderList(); };
 $('gazeSet').onclick = () => {
   const recent = gazeHist.slice(-10);
   if (!recent.length) return;
@@ -1430,6 +1478,8 @@ function longPress(el, ms, fn) {
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, () => { clearTimeout(tm); el.classList.remove('hold'); });
 }
 longPress($('gear'), 1200, openPanel);
+let lastManual = 0;
+$('nextBtn').onclick = () => { if (!sessionOn || Date.now() - lastManual < 1000) return; lastManual = Date.now(); fire('▶ つぎへ', 'manual'); };
 function syncToggles() {
   $('fingerBtn').classList.toggle('off', !S.settings.fingerOn);
   $('awayBtn').classList.toggle('off', !S.settings.awayOn);
